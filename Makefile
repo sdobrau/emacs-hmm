@@ -1,15 +1,15 @@
 EMACS ?= emacs
-ELFILES = mindmapper.el
+ELFILES = emacs-hmm.el
 
 .PHONY: test compile clean
 
 test:
 	$(EMACS) -Q --batch -L . \
-		-l test/mindmapper-test.el \
-		-l test/mindmapper-view-test.el \
-		-l test/mindmapper-org-test.el \
-		-l test/mindmapper-markdown-test.el \
-		-l test/mindmapper-todo-test.el \
+		-l test/emacs-hmm-test.el \
+		-l test/emacs-hmm-view-test.el \
+		-l test/emacs-hmm-org-test.el \
+		-l test/emacs-hmm-markdown-test.el \
+		-l test/emacs-hmm-todo-test.el \
 		-f ert-run-tests-batch-and-exit
 
 compile:

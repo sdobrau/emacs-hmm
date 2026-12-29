@@ -1,4 +1,4 @@
-# mindmapper
+# emacs-hmm
 
 Browse and edit plain-text mind maps in Emacs with folding in the source
 buffer and a compact horizontal tree view.
@@ -6,13 +6,13 @@ buffer and a compact horizontal tree view.
 Based on [h-m-m](https://github.com/nadrad/h-m-m).
 
 Works with **Org** (`.org`) and **Markdown** (`.md`) maps. Files with a
-matching `mindmapper-org` or `mindmapper-markdown` mode cookie open in
+matching `emacs-hmm-org` or `emacs-hmm-markdown` mode cookie open in
 their source mode; `C-c C-h` opens the horizontal view and `q` returns.
 
 ## Format switching
 
-- `M-x mindmapper-migrate-to-markdown` — convert a map to Markdown.
-- `M-x mindmapper-migrate-to-org` — convert a map to Org.
+- `M-x emacs-hmm-migrate-to-markdown` — convert a map to Markdown.
+- `M-x emacs-hmm-migrate-to-org` — convert a map to Org.
 
 ## Node metadata
 
@@ -42,7 +42,7 @@ body text after the comment is the detail:
 ```markdown
 # Root
 
-<!-- mindmapper
+<!-- emacs-hmm
 :ID: root-id
 :TAGS: tag1 tag2
 :LINKS: [[id:other-id]]
@@ -60,8 +60,8 @@ IDs are generated automatically; links point to node IDs.
 Emacs 29.1 or newer:
 
 ```elisp
-(add-to-list 'load-path "/path/to/mindmapper")
-(require 'mindmapper)
+(add-to-list 'load-path "/path/to/emacs-hmm")
+(require 'emacs-hmm)
 ```
 
 ## Navigation keys

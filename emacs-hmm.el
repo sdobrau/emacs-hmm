@@ -1,15 +1,15 @@
-;;; mindmapper.el --- Browse and fold text mind maps  -*- lexical-binding: t; -*-
+;;; emacs-hmm.el --- Browse and fold text mind maps  -*- lexical-binding: t; -*-
 
 ;; Author: Serban Dobrau
 ;; Version: 0.1.0
 ;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: outlines, tools
-;; URL: https://example.invalid/mindmapper
+;; URL: https://example.invalid/emacs-hmm
 
 ;;; Commentary:
 
-;; Mind maps are Org or Markdown heading outlines.  `mindmapper-org-mode'
-;; and `mindmapper-markdown-mode' open the source modes, and `C-c C-h'
+;; Mind maps are Org or Markdown heading outlines.  `emacs-hmm-org-mode'
+;; and `emacs-hmm-markdown-mode' open the source modes, and `C-c C-h'
 ;; opens the map in the horizontal view defined in this file.
 
 ;;; Code:
@@ -17,60 +17,60 @@
 (require 'cl-lib)
 (require 'imenu)
 
-(defvar mindmapper--inhibit-refresh nil
+(defvar emacs-hmm--inhibit-refresh nil
   "When non-nil, save/revert hooks skip refreshing views.")
 
-(defvar mindmapper--file)
-(defvar mindmapper-view--source-file-state)
-(defvar mindmapper--edit-occurrences)
+(defvar emacs-hmm--file)
+(defvar emacs-hmm-view--source-file-state)
+(defvar emacs-hmm--edit-occurrences)
 
 
-(defun mindmapper--refresh-view (&optional path)
+(defun emacs-hmm--refresh-view (&optional path)
   "Redraw the horizontal view, keeping PATH active when non-nil."
-  (when (derived-mode-p 'mindmapper-view-mode)
-    (mindmapper-view--redraw path)
+  (when (derived-mode-p 'emacs-hmm-view-mode)
+    (emacs-hmm-view--redraw path)
     (when path
-      (ignore-errors (mindmapper-view--goto-path path)))))
+      (ignore-errors (emacs-hmm-view--goto-path path)))))
 
 (require 'outline)
 (require 'subr-x)
 
-(defgroup mindmapper nil
+(defgroup emacs-hmm nil
   "Browse and fold text mind maps."
   :group 'tools
-  :prefix "mindmapper-")
+  :prefix "emacs-hmm-")
 
-(defcustom mindmapper-open-view-on-visit t
+(defcustom emacs-hmm-open-view-on-visit t
   "Whether visiting a mind map file immediately opens its horizontal view.
 The source buffer stays available in the background for editing and
 saving; set this to nil to visit Org/Markdown files in their source mode
 only."
   :type 'boolean
-  :group 'mindmapper)
+  :group 'emacs-hmm)
 
 
-(defcustom mindmapper-tag-display-limit 30
+(defcustom emacs-hmm-tag-display-limit 30
   "Maximum characters of the inline tag list shown after a node.
 When the `#tag` list is longer it is truncated and an ellipsis is
 appended.  Set to nil to show every tag."
   :type '(choice (const :tag "No limit" nil) integer)
   :safe (lambda (value) (or (null value) (integerp value))))
 
-(defcustom mindmapper-move-confirm t
+(defcustom emacs-hmm-move-confirm t
   "Whether moving marked subtrees asks for confirmation."
   :type 'boolean
-  :group 'mindmapper)
+  :group 'emacs-hmm)
 
 
-(defcustom mindmapper-large-map-size 4000000
+(defcustom emacs-hmm-large-map-size 4000000
   "Source size in bytes above which expensive view maintenance is skipped.
 Large maps are not auto-refreshed in other views.  Nil disables the
 check."
   :type '(choice (const :tag "No limit" nil) integer)
-  :group 'mindmapper)
+  :group 'emacs-hmm)
 
 
-(defcustom mindmapper-delete-confirm t
+(defcustom emacs-hmm-delete-confirm t
   "Whether deleting nodes asks for confirmation.
 The deletion edits the mind map file immediately, so confirmation is on
 by default."
@@ -78,7 +78,7 @@ by default."
   :safe #'booleanp)
 
 
-(defcustom mindmapper-code-block-languages
+(defcustom emacs-hmm-code-block-languages
   '(("text" . fundamental-mode)
     ("emacs-lisp" . emacs-lisp-mode)
     ("python" . python-mode)
@@ -105,61 +105,61 @@ by default."
 Each entry maps a language name to the major mode used to fontify its
 code.  Unknown names fall back to `fundamental-mode'."
   :type '(alist :key-type string :value-type symbol)
-  :group 'mindmapper)
+  :group 'emacs-hmm)
 
 
-(defface mindmapper-bookmark
+(defface emacs-hmm-bookmark
   '((t :inherit bold :foreground "dodger blue" :underline t))
   "Face for bookmarked nodes."
-  :group 'mindmapper)
+  :group 'emacs-hmm)
 
 
-(defface mindmapper-tag
+(defface emacs-hmm-tag
   '((t :inherit font-lock-constant-face))
   "Face for the inline #tag list shown after a node."
-  :group 'mindmapper)
+  :group 'emacs-hmm)
 
 
-(defface mindmapper-code-block
+(defface emacs-hmm-code-block
   '((t :inherit fixed-pitch))
   "Base face for code lines in a rendered code block."
-  :group 'mindmapper)
+  :group 'emacs-hmm)
 
 
 ;;; Nodes and parsing
 
 
-(cl-defstruct (mindmapper-node (:constructor mindmapper-node-create))
+(cl-defstruct (emacs-hmm-node (:constructor emacs-hmm-node-create))
   "A single mind map node."
   label children id detail tags links bookmark todo size)
 
-(defun mindmapper-node-leaf-p (node)
+(defun emacs-hmm-node-leaf-p (node)
   "Return non-nil if NODE has no children."
-  (null (mindmapper-node-children node)))
+  (null (emacs-hmm-node-children node)))
 
-(defun mindmapper--compute-subtree-sizes (tree)
+(defun emacs-hmm--compute-subtree-sizes (tree)
   "Set the cached subtree size on every node in TREE and return it."
   (let ((stack (list tree))
         (order nil))
     (while stack
       (let ((node (pop stack)))
         (push node order)
-        (dolist (child (mindmapper-node-children node))
+        (dolist (child (emacs-hmm-node-children node))
           (push child stack))))
     (dolist (node order)
-      (setf (mindmapper-node-size node)
-            (1+ (cl-loop for child in (mindmapper-node-children node)
-                         sum (or (mindmapper-node-size child) 0)))))
-    (mindmapper-node-size tree)))
+      (setf (emacs-hmm-node-size node)
+            (1+ (cl-loop for child in (emacs-hmm-node-children node)
+                         sum (or (emacs-hmm-node-size child) 0)))))
+    (emacs-hmm-node-size tree)))
 
-(defun mindmapper--string-format (string)
+(defun emacs-hmm--string-format (string)
   "Return `org', `markdown' or nil for mind map source STRING.
 The mode cookie wins; otherwise the first heading line decides, so a
 detail line starting with `*' or `#' cannot switch the format."
   (let ((case-fold-search nil))
     (cond
-     ((string-match-p "mode:[ \t]*mindmapper-org" string) 'org)
-     ((string-match-p "mode:[ \t]*mindmapper-markdown" string) 'markdown)
+     ((string-match-p "mode:[ \t]*emacs-hmm-org" string) 'org)
+     ((string-match-p "mode:[ \t]*emacs-hmm-markdown" string) 'markdown)
      (t
       (catch 'format
         (dolist (line (split-string string "\n"))
@@ -175,15 +175,15 @@ detail line starting with `*' or `#' cannot switch the format."
                (t (throw 'format nil))))))
         nil)))))
 
-(defun mindmapper--org-string-p (string)
+(defun emacs-hmm--org-string-p (string)
   "Return non-nil when STRING looks like an Org outline."
-  (eq (mindmapper--string-format string) 'org))
+  (eq (emacs-hmm--string-format string) 'org))
 
-(defun mindmapper--markdown-string-p (string)
+(defun emacs-hmm--markdown-string-p (string)
   "Return non-nil when STRING looks like a Markdown mind map."
-  (eq (mindmapper--string-format string) 'markdown))
+  (eq (emacs-hmm--string-format string) 'markdown))
 
-(defun mindmapper--org-split-heading (line)
+(defun emacs-hmm--org-split-heading (line)
   "Parse Org heading LINE.
 Return (LEVEL TITLE TAGS TODO) or nil when LINE is not a heading."
   (let ((case-fold-search nil))
@@ -205,7 +205,7 @@ Return (LEVEL TITLE TAGS TODO) or nil when LINE is not a heading."
                 title (string-trim (match-string 2 title))))
         (list level title tags todo)))))
 
-(defun mindmapper--org-parse-links (value)
+(defun emacs-hmm--org-parse-links (value)
   "Extract target IDs from Org link text VALUE."
   (let ((pos 0)
         (result nil))
@@ -216,7 +216,7 @@ Return (LEVEL TITLE TAGS TODO) or nil when LINE is not a heading."
       (setq pos (match-end 0)))
     (nreverse result)))
 
-(defun mindmapper--org-parse-body (lines)
+(defun emacs-hmm--org-parse-body (lines)
   "Parse property drawer and body LINES.
 Return (PROPERTIES-ALIST . DETAIL-TEXT)."
   (let ((rest (copy-sequence lines))
@@ -250,7 +250,7 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
               "\n")
              "\n")))))
 
-(defun mindmapper--parse-org-string (string)
+(defun emacs-hmm--parse-org-string (string)
   "Parse Org outline STRING into a mind map tree."
   (let ((lines (split-string string "\n"))
         (stack nil)
@@ -263,31 +263,31 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
         ((flush-current ()
            (when current
              (pcase-let ((`(,props . ,detail)
-                          (mindmapper--org-parse-body
+                          (emacs-hmm--org-parse-body
                            (nreverse current-body))))
-               (setf (mindmapper-node-detail current)
+               (setf (emacs-hmm-node-detail current)
                      (and detail (not (string-empty-p detail)) detail))
-               (setf (mindmapper-node-id current)
+               (setf (emacs-hmm-node-id current)
                      (cdr (assoc "ID" props)))
-               (setf (mindmapper-node-links current)
-                     (mindmapper--org-parse-links
+               (setf (emacs-hmm-node-links current)
+                     (emacs-hmm--org-parse-links
                       (or (cdr (assoc "LINKS" props)) "")))
-               (setf (mindmapper-node-bookmark current)
+               (setf (emacs-hmm-node-bookmark current)
                      (member (downcase (or (cdr (assoc "BOOKMARK" props)) ""))
                              '("t" "true" "yes" "1")))
-               (setf (mindmapper-node-tags current)
-                     (mindmapper-node-tags current)))
+               (setf (emacs-hmm-node-tags current)
+                     (emacs-hmm-node-tags current)))
              (setq current nil
                    current-body nil))))
       (dolist (line lines)
         (setq line-number (1+ line-number))
-        (let ((heading (mindmapper--org-split-heading line)))
+        (let ((heading (emacs-hmm--org-split-heading line)))
           (if (not heading)
               (when current
                 (push line current-body))
             (flush-current)
             (pcase-let* ((`(,level ,title ,tags ,todo) heading)
-                         (node (mindmapper-node-create
+                         (node (emacs-hmm-node-create
                                 :label title :children nil :tags tags
                                 :todo todo)))
               (unless (or seen-heading (= level 1))
@@ -302,8 +302,8 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
                                   line-number)
                     (setq root node))
                 (let ((parent (cdar stack)))
-                  (setf (mindmapper-node-children parent)
-                        (append (mindmapper-node-children parent)
+                  (setf (emacs-hmm-node-children parent)
+                        (append (emacs-hmm-node-children parent)
                                 (list node)))))
               (push (cons level node) stack)
               (setq current node
@@ -311,7 +311,7 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
       (flush-current))
     (or root (user-error "Empty mind map"))))
 
-(defun mindmapper--markdown-split-heading (line)
+(defun emacs-hmm--markdown-split-heading (line)
   "Parse Markdown ATX heading LINE into (LEVEL TITLE), or nil."
   (let ((case-fold-search nil))
     (when (string-match "\\`\\(#+\\)[ \t]+\\(.*\\)\\'" line)
@@ -321,7 +321,7 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
                      "[ \t]+#+[ \t]*\\'" "" title)))
         (list level (string-trim title))))))
 
-(defun mindmapper--markdown-update-fence (line fence)
+(defun emacs-hmm--markdown-update-fence (line fence)
   "Update FENCE state for Markdown LINE.
 FENCE is nil or (CHAR . LENGTH) for an open fenced code block."
   (let ((trim (string-trim-left line)))
@@ -337,7 +337,7 @@ FENCE is nil or (CHAR . LENGTH) for an open fenced code block."
         (let ((marker (match-string 1 trim)))
           (cons (aref marker 0) (length marker)))))))
 
-(defun mindmapper--markdown-unescape-detail (text)
+(defun emacs-hmm--markdown-unescape-detail (text)
   "Unescape Markdown detail TEXT heading-like lines."
   (mapconcat
    (lambda (line)
@@ -347,7 +347,7 @@ FENCE is nil or (CHAR . LENGTH) for an open fenced code block."
    (split-string text "\n")
    "\n"))
 
-(defun mindmapper--markdown-parse-body (lines)
+(defun emacs-hmm--markdown-parse-body (lines)
   "Parse Markdown metadata comment and body LINES.
 Return (PROPERTIES-ALIST . DETAIL-TEXT)."
   (let ((rest (copy-sequence lines))
@@ -355,7 +355,7 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
     (while (and rest (string-match-p "\\`[ \t]*\\'" (car rest)))
       (pop rest))
     (when (and rest
-               (string-match-p "\\`[ \t]*<!--[ \t]*mindmapper\\b"
+               (string-match-p "\\`[ \t]*<!--[ \t]*emacs-hmm\\b"
                                (car rest)))
       (pop rest)
       (while (and rest
@@ -376,11 +376,11 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
     (cons (nreverse props)
           (and rest
                (string-trim
-                (mindmapper--markdown-unescape-detail
+                (emacs-hmm--markdown-unescape-detail
                  (mapconcat #'identity rest "\n"))
                 "\n")))))
 
-(defun mindmapper--parse-markdown-string (string)
+(defun emacs-hmm--parse-markdown-string (string)
   "Parse Markdown outline STRING into a mind map tree."
   (let ((lines (split-string string "\n"))
         (fence nil)
@@ -394,24 +394,24 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
         ((flush-current ()
            (when current
              (pcase-let ((`(,props . ,detail)
-                          (mindmapper--markdown-parse-body
+                          (emacs-hmm--markdown-parse-body
                            (nreverse current-body))))
-               (setf (mindmapper-node-detail current)
+               (setf (emacs-hmm-node-detail current)
                      (and detail (not (string-empty-p detail)) detail))
-               (setf (mindmapper-node-id current)
+               (setf (emacs-hmm-node-id current)
                      (cdr (assoc "ID" props)))
-               (setf (mindmapper-node-links current)
-                     (mindmapper--org-parse-links
+               (setf (emacs-hmm-node-links current)
+                     (emacs-hmm--org-parse-links
                       (or (cdr (assoc "LINKS" props)) "")))
-               (setf (mindmapper-node-bookmark current)
+               (setf (emacs-hmm-node-bookmark current)
                      (member (downcase (or (cdr (assoc "BOOKMARK" props)) ""))
                              '("t" "true" "yes" "1")))
-               (setf (mindmapper-node-tags current)
+               (setf (emacs-hmm-node-tags current)
                      (and (cdr (assoc "TAGS" props))
                           (split-string
                            (cdr (assoc "TAGS" props)) "[ \t,]+" t)))
                (let ((value (cdr (assoc "TODO" props))))
-                 (setf (mindmapper-node-todo current)
+                 (setf (emacs-hmm-node-todo current)
                        (cond
                         ((and value
                               (member (downcase value) '("todo" "t" "true")))
@@ -427,16 +427,16 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
       (dolist (line lines)
         (setq line-number (1+ line-number))
         (let* ((old-fence fence)
-               (next-fence (mindmapper--markdown-update-fence line fence))
+               (next-fence (emacs-hmm--markdown-update-fence line fence))
                (heading (and (null old-fence) (null next-fence)
-                             (mindmapper--markdown-split-heading line))))
+                             (emacs-hmm--markdown-split-heading line))))
           (setq fence next-fence)
           (if (not heading)
               (when current
                 (push line current-body))
             (flush-current)
             (pcase-let* ((`(,level ,title) heading)
-                         (node (mindmapper-node-create
+                         (node (emacs-hmm-node-create
                                 :label title :children nil)))
               (unless (or seen-heading (= level 1))
                 (user-error
@@ -451,8 +451,8 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
                                   line-number)
                     (setq root node))
                 (let ((parent (cdar stack)))
-                  (setf (mindmapper-node-children parent)
-                        (append (mindmapper-node-children parent)
+                  (setf (emacs-hmm-node-children parent)
+                        (append (emacs-hmm-node-children parent)
                                 (list node)))))
               (push (cons level node) stack)
               (setq current node
@@ -460,39 +460,39 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
       (flush-current))
     (or root (user-error "Empty mind map"))))
 
-(defun mindmapper-parse-string (string)
+(defun emacs-hmm-parse-string (string)
   "Parse STRING as an Org or Markdown mind map and return its root node."
   (let ((root
          (cond
-          ((mindmapper--org-string-p string)
-           (mindmapper--parse-org-string string))
-          ((mindmapper--markdown-string-p string)
-           (mindmapper--parse-markdown-string string))
+          ((emacs-hmm--org-string-p string)
+           (emacs-hmm--parse-org-string string))
+          ((emacs-hmm--markdown-string-p string)
+           (emacs-hmm--parse-markdown-string string))
           (t
            (user-error "Unsupported mind map format; use Org or Markdown")))))
     (when root
-      (mindmapper--compute-subtree-sizes root))
+      (emacs-hmm--compute-subtree-sizes root))
     root))
 
-(defun mindmapper-count-nodes (tree)
+(defun emacs-hmm-count-nodes (tree)
   "Return the number of nodes in TREE, including the root."
-  (or (mindmapper-node-size tree)
-      (mindmapper--compute-subtree-sizes tree)))
+  (or (emacs-hmm-node-size tree)
+      (emacs-hmm--compute-subtree-sizes tree)))
 
-(defun mindmapper-parse-file (file)
+(defun emacs-hmm-parse-file (file)
   "Parse FILE as a mind map and return its root node."
   (with-temp-buffer
     (insert-file-contents file)
-    (mindmapper-parse-string (buffer-string))))
+    (emacs-hmm-parse-string (buffer-string))))
 
 ;;; Org source helpers
 
-(defvar mindmapper--source)
-(defvar mindmapper--tree)
+(defvar emacs-hmm--source)
+(defvar emacs-hmm--tree)
 
-(defvar mindmapper--uuid-counter 0)
+(defvar emacs-hmm--uuid-counter 0)
 
-(defun mindmapper--new-uuid ()
+(defun emacs-hmm--new-uuid ()
   "Return a new random RFC 4122 version 4 UUID string."
   (let ((hex (secure-hash
               'md5
@@ -500,8 +500,8 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
                       (random most-positive-fixnum)
                       (float-time)
                       (emacs-pid)
-                      (setq mindmapper--uuid-counter
-                            (1+ mindmapper--uuid-counter))))))
+                      (setq emacs-hmm--uuid-counter
+                            (1+ emacs-hmm--uuid-counter))))))
     (format "%s-%s-4%s-%x%s-%s"
             (substring hex 0 8)
             (substring hex 8 12)
@@ -510,7 +510,7 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
             (substring hex 17 20)
             (substring hex 20 32))))
 
-(defun mindmapper--org-file-p (file)
+(defun emacs-hmm--org-file-p (file)
   "Return non-nil when FILE is an Org-format mind map."
   (and file
        (if (string-match-p "\\.\\(?:md\\|markdown\\)\\'" file)
@@ -519,14 +519,14 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
              (and (file-readable-p file)
                   (with-temp-buffer
                     (insert-file-contents file nil 0 4096)
-                    (mindmapper--org-string-p (buffer-string))))))))
+                    (emacs-hmm--org-string-p (buffer-string))))))))
 
-(defun mindmapper--org-source-p (&optional buffer)
+(defun emacs-hmm--org-source-p (&optional buffer)
   "Return non-nil when BUFFER or the current buffer is an Org map source."
   (with-current-buffer (or buffer (current-buffer))
-    (and buffer-file-name (mindmapper--org-file-p buffer-file-name))))
+    (and buffer-file-name (emacs-hmm--org-file-p buffer-file-name))))
 
-(defun mindmapper--markdown-file-p (file)
+(defun emacs-hmm--markdown-file-p (file)
   "Return non-nil when FILE is a Markdown-format mind map."
   (and file
        (if (string-match-p "\\.org\\'" file)
@@ -535,32 +535,32 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
              (and (file-readable-p file)
                   (with-temp-buffer
                     (insert-file-contents file nil 0 4096)
-                    (mindmapper--markdown-string-p (buffer-string))))))))
+                    (emacs-hmm--markdown-string-p (buffer-string))))))))
 
-(defun mindmapper--markdown-source-p (&optional buffer)
+(defun emacs-hmm--markdown-source-p (&optional buffer)
   "Return non-nil when BUFFER or the current buffer is a Markdown source."
   (with-current-buffer (or buffer (current-buffer))
-    (and buffer-file-name (mindmapper--markdown-file-p buffer-file-name))))
+    (and buffer-file-name (emacs-hmm--markdown-file-p buffer-file-name))))
 
-(defun mindmapper--structured-file-p (file)
+(defun emacs-hmm--structured-file-p (file)
   "Return non-nil when FILE stores map metadata inline."
-  (or (mindmapper--org-file-p file)
-      (mindmapper--markdown-file-p file)))
+  (or (emacs-hmm--org-file-p file)
+      (emacs-hmm--markdown-file-p file)))
 
-(defun mindmapper--structured-source-p (&optional buffer)
+(defun emacs-hmm--structured-source-p (&optional buffer)
   "Return non-nil when BUFFER or current buffer stores metadata inline."
-  (or (mindmapper--org-source-p buffer)
-      (mindmapper--markdown-source-p buffer)))
+  (or (emacs-hmm--org-source-p buffer)
+      (emacs-hmm--markdown-source-p buffer)))
 
-(defun mindmapper--org-tag-name (tag)
+(defun emacs-hmm--org-tag-name (tag)
   "Return TAG normalized for a native Org tag."
   (replace-regexp-in-string "[^[:alnum:]_@#%]" "_" tag))
 
-(defun mindmapper--org-links-string (ids)
+(defun emacs-hmm--org-links-string (ids)
   "Format link target IDS as dedicated Org link property text."
   (mapconcat (lambda (id) (format "[[id:%s]]" id)) ids " "))
 
-(defun mindmapper--org-heading-level-at (pos)
+(defun emacs-hmm--org-heading-level-at (pos)
   "Return the Org heading level at POS, or 0."
   (save-excursion
     (goto-char pos)
@@ -570,7 +570,7 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
           (length (match-string 1))
         0))))
 
-(defun mindmapper--org-subtree-end-at (line-start level)
+(defun emacs-hmm--org-subtree-end-at (line-start level)
   "Return the buffer position where the heading at LINE-START ends."
   (save-excursion
     (goto-char line-start)
@@ -585,16 +585,16 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
           (forward-line 1)))
       (point))))
 
-(defun mindmapper--org-goto-heading (labels &optional occurrences)
+(defun emacs-hmm--org-goto-heading (labels &optional occurrences)
   "Move point to the heading line for LABELS in the current Org buffer.
 Return the position of the heading line start.  OCCURRENCES disambiguates
-duplicate sibling labels, defaulting to `mindmapper--edit-occurrences'."
+duplicate sibling labels, defaulting to `emacs-hmm--edit-occurrences'."
   (goto-char (point-min))
   (let ((search-start (point-min))
         (limit (point-max))
         (level 1)
         (target nil)
-        (occurrences (or occurrences mindmapper--edit-occurrences))
+        (occurrences (or occurrences emacs-hmm--edit-occurrences))
         (label-index 0))
     (dolist (label labels)
       (goto-char search-start)
@@ -609,7 +609,7 @@ duplicate sibling labels, defaulting to `mindmapper--edit-occurrences'."
             (let* ((line-start (match-beginning 0))
                    (line (buffer-substring-no-properties
                           line-start (match-end 0)))
-                   (parsed (mindmapper--org-split-heading line)))
+                   (parsed (emacs-hmm--org-split-heading line)))
               (when (equal (nth 1 parsed) label)
                 (if (= seen wanted)
                     (setq target line-start)
@@ -618,7 +618,7 @@ duplicate sibling labels, defaulting to `mindmapper--edit-occurrences'."
                   (throw 'found t)))))))
       (unless target
         (user-error "Cannot find node %S in the source" label))
-      (let ((subtree-end (mindmapper--org-subtree-end-at target level)))
+      (let ((subtree-end (emacs-hmm--org-subtree-end-at target level)))
         (setq search-start
               (save-excursion
                 (goto-char target)
@@ -631,7 +631,7 @@ duplicate sibling labels, defaulting to `mindmapper--edit-occurrences'."
     (beginning-of-line)
     (point)))
 
-(defun mindmapper--org-heading-body-region (line-start _level)
+(defun emacs-hmm--org-heading-body-region (line-start _level)
   "Return (BODY-START . BODY-END) for the heading at LINE-START.
 LEVEL is the heading level."
   (save-excursion
@@ -652,7 +652,7 @@ LEVEL is the heading level."
                    (point-max)))))
       (cons start end))))
 
-(defun mindmapper--org-property-drawer-bounds (line-start)
+(defun emacs-hmm--org-property-drawer-bounds (line-start)
   "Return (START . END) of the property drawer at LINE-START, or nil."
   (save-excursion
     (goto-char line-start)
@@ -667,7 +667,7 @@ LEVEL is the heading level."
           (forward-line 1)
           (cons start (point)))))))
 
-(defun mindmapper--org-get-properties-at (line-start)
+(defun emacs-hmm--org-get-properties-at (line-start)
   "Return the property alist at heading LINE-START."
   (save-excursion
     (goto-char line-start)
@@ -687,13 +687,13 @@ LEVEL is the heading level."
           (forward-line 1)))
       (nreverse props))))
 
-(defun mindmapper--org-set-property-at (line-start key value)
+(defun emacs-hmm--org-set-property-at (line-start key value)
   "Set property KEY to VALUE at heading LINE-START.
 Remove KEY when VALUE is nil."
   (let* ((key (upcase key))
-         (props (mindmapper--org-get-properties-at line-start))
+         (props (emacs-hmm--org-get-properties-at line-start))
          (cell (assoc key props))
-         (bounds (mindmapper--org-property-drawer-bounds line-start)))
+         (bounds (emacs-hmm--org-property-drawer-bounds line-start)))
     (if value
         (if cell
             (setcdr cell value)
@@ -716,15 +716,15 @@ Remove KEY when VALUE is nil."
                 (format ":%s: %s\n" key value)
                 ":END:\n")))))
 
-(defun mindmapper--org-ensure-id-at (line-start)
+(defun emacs-hmm--org-ensure-id-at (line-start)
   "Return heading LINE-START's ID, creating one when missing."
-  (let ((id (cdr (assoc "ID" (mindmapper--org-get-properties-at line-start)))))
+  (let ((id (cdr (assoc "ID" (emacs-hmm--org-get-properties-at line-start)))))
     (unless (and id (not (string-empty-p id)))
-      (setq id (mindmapper--new-uuid))
-      (mindmapper--org-set-property-at line-start "ID" id))
+      (setq id (emacs-hmm--new-uuid))
+      (emacs-hmm--org-set-property-at line-start "ID" id))
     id))
 
-(defun mindmapper--org-format-detail (text)
+(defun emacs-hmm--org-format-detail (text)
   "Return TEXT formatted as heading body text."
   (when (and text (not (string-empty-p (string-trim text))))
     (concat
@@ -736,19 +736,19 @@ Remove KEY when VALUE is nil."
                 "\n")
      "\n")))
 
-(defun mindmapper--org-format-heading
+(defun emacs-hmm--org-format-heading
     (label level &optional id detail tags links bookmark todo)
   "Return an Org heading string for LABEL at LEVEL with properties."
   (let* ((tag-suffix
           (if tags
               (concat " :"
-                      (mapconcat #'mindmapper--org-tag-name tags ":")
+                      (mapconcat #'emacs-hmm--org-tag-name tags ":")
                       ":")
             ""))
          (props nil))
     (when id (push (cons "ID" id) props))
     (when links
-      (push (cons "LINKS" (mindmapper--org-links-string links)) props))
+      (push (cons "LINKS" (emacs-hmm--org-links-string links)) props))
     (when bookmark (push (cons "BOOKMARK" "t") props))
     (concat
      (make-string level ?*) " "
@@ -761,9 +761,9 @@ Remove KEY when VALUE is nil."
                             (nreverse props) "\n")
                  "\n:END:\n")
        "")
-     (or (mindmapper--org-format-detail detail) ""))))
+     (or (emacs-hmm--org-format-detail detail) ""))))
 
-(defun mindmapper-view--file-state (file)
+(defun emacs-hmm-view--file-state (file)
   "Return a comparable state tuple for FILE, or nil when unreadable."
   (let ((attrs (and file (file-attributes file))))
     (when attrs
@@ -771,92 +771,92 @@ Remove KEY when VALUE is nil."
             (file-attribute-size attrs)
             (file-attribute-inode-number attrs)))))
 
-(defun mindmapper-view--remember-source-state ()
+(defun emacs-hmm-view--remember-source-state ()
   "Record the current on-disk state of this view's source file."
-  (setq mindmapper-view--source-file-state
-        (and mindmapper--file
-             (file-readable-p mindmapper--file)
-             (mindmapper-view--file-state mindmapper--file))))
+  (setq emacs-hmm-view--source-file-state
+        (and emacs-hmm--file
+             (file-readable-p emacs-hmm--file)
+             (emacs-hmm-view--file-state emacs-hmm--file))))
 
-(defun mindmapper--note-source-saved (file)
+(defun emacs-hmm--note-source-saved (file)
   "Update source file state in views showing FILE after a save."
   (when file
     (let ((file (expand-file-name file))
-          (state (mindmapper-view--file-state file)))
+          (state (emacs-hmm-view--file-state file)))
       (dolist (buffer (buffer-list))
         (with-current-buffer buffer
-          (when (and (derived-mode-p 'mindmapper-view-mode)
-                     mindmapper--file
-                     (equal (expand-file-name mindmapper--file) file))
-            (setq mindmapper-view--source-file-state state)))))))
+          (when (and (derived-mode-p 'emacs-hmm-view-mode)
+                     emacs-hmm--file
+                     (equal (expand-file-name emacs-hmm--file) file))
+            (setq emacs-hmm-view--source-file-state state)))))))
 
-(defun mindmapper-view--ensure-source-current ()
+(defun emacs-hmm-view--ensure-source-current ()
   "Signal an error when the view's source changed since it was refreshed."
-  (when (derived-mode-p 'mindmapper-view-mode)
-    (let ((source mindmapper--source))
+  (when (derived-mode-p 'emacs-hmm-view-mode)
+    (let ((source emacs-hmm--source))
       (unless (and (buffer-live-p source) (buffer-file-name source))
         (user-error
          "Source buffer is gone; reopen the map before editing"))
-      (unless (and mindmapper--file (file-readable-p mindmapper--file))
+      (unless (and emacs-hmm--file (file-readable-p emacs-hmm--file))
         (user-error
          "Source file is missing or unreadable; revert the file and refresh the view before editing"))
       (when (buffer-modified-p source)
         (user-error
          "Source buffer has unsaved changes; save or revert it before editing"))
-      (let ((current (mindmapper-view--file-state mindmapper--file)))
-        (when (and mindmapper-view--source-file-state
-                   (not (equal current mindmapper-view--source-file-state)))
+      (let ((current (emacs-hmm-view--file-state emacs-hmm--file)))
+        (when (and emacs-hmm-view--source-file-state
+                   (not (equal current emacs-hmm-view--source-file-state)))
           (user-error
            "Source file changed since the view was last refreshed; revert the file and refresh the view before editing"))))))
 
-(defun mindmapper--save-source-buffer (source)
+(defun emacs-hmm--save-source-buffer (source)
   "Save SOURCE without refreshing views, recording its new file state."
   (with-current-buffer source
     (when (buffer-file-name source)
-      (let ((mindmapper--inhibit-refresh t))
+      (let ((emacs-hmm--inhibit-refresh t))
         (save-buffer))
-      (mindmapper--note-source-saved (buffer-file-name source)))))
+      (emacs-hmm--note-source-saved (buffer-file-name source)))))
 
-(defun mindmapper--org-save-source (source)
+(defun emacs-hmm--org-save-source (source)
   "Save SOURCE buffer without triggering recursive view refreshes."
-  (mindmapper--save-source-buffer source))
+  (emacs-hmm--save-source-buffer source))
 
-(defun mindmapper--org-edit-source (file fn)
+(defun emacs-hmm--org-edit-source (file fn)
   "Edit FILE's Org source after calling FN in the source buffer."
-  (mindmapper-view--ensure-source-current)
-  (let ((source (or (and (buffer-live-p mindmapper--source)
-                         (equal (buffer-file-name mindmapper--source) file)
-                         mindmapper--source)
+  (emacs-hmm-view--ensure-source-current)
+  (let ((source (or (and (buffer-live-p emacs-hmm--source)
+                         (equal (buffer-file-name emacs-hmm--source) file)
+                         emacs-hmm--source)
                     (find-file-noselect file))))
     (with-current-buffer source (save-excursion
       (when (buffer-modified-p)
         (user-error "Source buffer has unsaved changes; save it first"))
       (funcall fn)
-      (mindmapper--org-save-source source)))
+      (emacs-hmm--org-save-source source)))
     source))
 
-(defun mindmapper--org-set-detail-at (line-start level text)
+(defun emacs-hmm--org-set-detail-at (line-start level text)
   "Set heading LINE-START at LEVEL to have detail body TEXT."
-  (let* ((region (mindmapper--org-heading-body-region line-start level))
-         (formatted (mindmapper--org-format-detail text)))
+  (let* ((region (emacs-hmm--org-heading-body-region line-start level))
+         (formatted (emacs-hmm--org-format-detail text)))
     (goto-char (car region))
     (delete-region (car region) (cdr region))
     (when formatted
       (insert formatted))))
 
-(defun mindmapper--org-set-tags-at (line-start level tags)
+(defun emacs-hmm--org-set-tags-at (line-start level tags)
   "Set native Org heading tags at LINE-START with LEVEL to TAGS."
   (let* ((line-end (save-excursion
                      (goto-char line-start)
                      (line-end-position)))
          (line (buffer-substring-no-properties line-start line-end))
-         (parsed (mindmapper--org-split-heading line))
+         (parsed (emacs-hmm--org-split-heading line))
          (title (nth 1 parsed))
          (todo (nth 3 parsed))
          (tag-suffix
           (if tags
               (concat " :"
-                      (mapconcat #'mindmapper--org-tag-name tags ":")
+                      (mapconcat #'emacs-hmm--org-tag-name tags ":")
                       ":")
             ""))
          (new-line (concat (make-string level ?*) " "
@@ -866,53 +866,53 @@ Remove KEY when VALUE is nil."
     (delete-region line-start line-end)
     (insert new-line)))
 
-(defun mindmapper--org-insert-heading
+(defun emacs-hmm--org-insert-heading
     (position level label &optional detail tags links bookmark id todo)
   "Insert a new heading for LABEL at POSITION on LEVEL.
 Return the new heading's structural path segment data as a plist."
-  (let ((id (or id (mindmapper--new-uuid))))
+  (let ((id (or id (emacs-hmm--new-uuid))))
     (goto-char position)
     (unless (bolp)
       (insert "\n"))
-    (insert (mindmapper--org-format-heading
+    (insert (emacs-hmm--org-format-heading
              label level id detail tags links bookmark todo))
     (list :id id :label label :level level)))
 
-(defun mindmapper--org-insert-child-at-buffer (parent-labels label)
+(defun emacs-hmm--org-insert-child-at-buffer (parent-labels label)
   "Insert a new child heading LABEL under PARENT-LABELS in this buffer."
-  (let* ((pos (mindmapper--org-goto-heading parent-labels))
-         (level (mindmapper--org-heading-level-at pos))
-         (end (mindmapper--org-subtree-end-at pos level)))
-    (mindmapper--org-insert-heading end (1+ level) label)
+  (let* ((pos (emacs-hmm--org-goto-heading parent-labels))
+         (level (emacs-hmm--org-heading-level-at pos))
+         (end (emacs-hmm--org-subtree-end-at pos level)))
+    (emacs-hmm--org-insert-heading end (1+ level) label)
     (append parent-labels (list label))))
 
-(defun mindmapper--org-insert-sibling-at-buffer (labels label)
+(defun emacs-hmm--org-insert-sibling-at-buffer (labels label)
   "Insert a sibling heading LABEL after heading LABELS in this buffer."
-  (let* ((pos (mindmapper--org-goto-heading labels))
-         (level (mindmapper--org-heading-level-at pos)))
+  (let* ((pos (emacs-hmm--org-goto-heading labels))
+         (level (emacs-hmm--org-heading-level-at pos)))
     (when (= level 1)
       (user-error "Cannot add a sibling to the root node"))
-    (let ((end (mindmapper--org-subtree-end-at pos level)))
-      (mindmapper--org-insert-heading end level label)
+    (let ((end (emacs-hmm--org-subtree-end-at pos level)))
+      (emacs-hmm--org-insert-heading end level label)
       (append (butlast labels) (list label)))))
 
-(defun mindmapper--org-find-heading-for-edit (labels)
+(defun emacs-hmm--org-find-heading-for-edit (labels)
   "Move to heading LABELS in the current Org buffer.
 Return (LINE-START . LEVEL)."
-  (let ((pos (mindmapper--org-goto-heading labels)))
-    (cons pos (mindmapper--org-heading-level-at pos))))
+  (let ((pos (emacs-hmm--org-goto-heading labels)))
+    (cons pos (emacs-hmm--org-heading-level-at pos))))
 
-(defun mindmapper--markdown-heading-level-at (pos)
+(defun emacs-hmm--markdown-heading-level-at (pos)
   "Return the Markdown heading level at POS, or 0."
   (save-excursion
     (goto-char pos)
     (beginning-of-line)
-    (let ((parsed (mindmapper--markdown-split-heading
+    (let ((parsed (emacs-hmm--markdown-split-heading
                    (buffer-substring-no-properties
                     (line-beginning-position) (line-end-position)))))
       (or (nth 0 parsed) 0))))
 
-(defun mindmapper--markdown-subtree-end-at (line-start level)
+(defun emacs-hmm--markdown-subtree-end-at (line-start level)
   "Return the buffer position where Markdown heading LINE-START ends."
   (save-excursion
     (goto-char line-start)
@@ -923,25 +923,25 @@ Return (LINE-START . LEVEL)."
         (let* ((line (buffer-substring-no-properties
                       (line-beginning-position) (line-end-position)))
                (old-fence fence)
-               (next-fence (mindmapper--markdown-update-fence line fence))
+               (next-fence (emacs-hmm--markdown-update-fence line fence))
                (heading (and (null old-fence) (null next-fence)
-                             (mindmapper--markdown-split-heading line))))
+                             (emacs-hmm--markdown-split-heading line))))
           (setq fence next-fence)
           (if (and heading (<= (nth 0 heading) level))
               (setq end (line-beginning-position))
             (forward-line 1))))
       (or end (point-max)))))
 
-(defun mindmapper--markdown-goto-heading (labels &optional occurrences)
+(defun emacs-hmm--markdown-goto-heading (labels &optional occurrences)
   "Move to the Markdown heading for LABELS in the current buffer.
 Return the heading line start.  OCCURRENCES disambiguates duplicate
-sibling labels, defaulting to `mindmapper--edit-occurrences'."
+sibling labels, defaulting to `emacs-hmm--edit-occurrences'."
   (goto-char (point-min))
   (let ((search-start (point-min))
         (limit (point-max))
         (level 1)
         (target nil)
-        (occurrences (or occurrences mindmapper--edit-occurrences))
+        (occurrences (or occurrences emacs-hmm--edit-occurrences))
         (label-index 0))
     (dolist (label labels)
       (goto-char search-start)
@@ -955,9 +955,9 @@ sibling labels, defaulting to `mindmapper--edit-occurrences'."
                    (line (buffer-substring-no-properties
                           line-start (line-end-position)))
                    (old-fence fence)
-                   (next-fence (mindmapper--markdown-update-fence line fence))
+                   (next-fence (emacs-hmm--markdown-update-fence line fence))
                    (heading (and (null old-fence) (null next-fence)
-                                 (mindmapper--markdown-split-heading line))))
+                                 (emacs-hmm--markdown-split-heading line))))
               (setq fence next-fence)
               (when (and heading
                          (= (nth 0 heading) level)
@@ -971,7 +971,7 @@ sibling labels, defaulting to `mindmapper--edit-occurrences'."
       (unless target
         (user-error "Cannot find node %S in the source" label))
       (let ((subtree-end
-             (mindmapper--markdown-subtree-end-at target level)))
+             (emacs-hmm--markdown-subtree-end-at target level)))
         (setq search-start
               (save-excursion
                 (goto-char target)
@@ -984,14 +984,14 @@ sibling labels, defaulting to `mindmapper--edit-occurrences'."
     (beginning-of-line)
     (point)))
 
-(defun mindmapper--markdown-metadata-bounds (line-start)
+(defun emacs-hmm--markdown-metadata-bounds (line-start)
   "Return (START . END) of the Markdown metadata comment after heading."
   (save-excursion
     (goto-char line-start)
     (forward-line 1)
     (while (and (not (eobp)) (looking-at-p "^[ \t]*$"))
       (forward-line 1))
-    (when (looking-at-p "^[ \t]*<!--[ \t]*mindmapper\\b")
+    (when (looking-at-p "^[ \t]*<!--[ \t]*emacs-hmm\\b")
       (let ((start (line-beginning-position)))
         (if (looking-at-p ".*-->[ \t]*$")
             (progn (forward-line 1) (cons start (point)))
@@ -1004,10 +1004,10 @@ sibling labels, defaulting to `mindmapper--edit-occurrences'."
             (forward-line 1))
           (cons start (point)))))))
 
-(defun mindmapper--markdown-heading-body-region (line-start)
+(defun emacs-hmm--markdown-heading-body-region (line-start)
   "Return (BODY-START . BODY-END) for Markdown heading at LINE-START."
   (save-excursion
-    (let* ((bounds (mindmapper--markdown-metadata-bounds line-start))
+    (let* ((bounds (emacs-hmm--markdown-metadata-bounds line-start))
            (start (if bounds
                       (cdr bounds)
                     (goto-char line-start)
@@ -1020,18 +1020,18 @@ sibling labels, defaulting to `mindmapper--edit-occurrences'."
         (let* ((line (buffer-substring-no-properties
                       (line-beginning-position) (line-end-position)))
                (old-fence fence)
-               (next-fence (mindmapper--markdown-update-fence line fence))
+               (next-fence (emacs-hmm--markdown-update-fence line fence))
                (heading (and (null old-fence) (null next-fence)
-                             (mindmapper--markdown-split-heading line))))
+                             (emacs-hmm--markdown-split-heading line))))
           (setq fence next-fence)
           (if heading
               (setq end (line-beginning-position))
             (forward-line 1))))
       (cons start (or end (point-max))))))
 
-(defun mindmapper--markdown-get-properties-at (line-start)
+(defun emacs-hmm--markdown-get-properties-at (line-start)
   "Return the metadata property alist at Markdown heading LINE-START."
-  (let ((bounds (mindmapper--markdown-metadata-bounds line-start)))
+  (let ((bounds (emacs-hmm--markdown-metadata-bounds line-start)))
     (when bounds
       (save-excursion
         (goto-char (car bounds))
@@ -1049,21 +1049,21 @@ sibling labels, defaulting to `mindmapper--edit-occurrences'."
             (forward-line 1))
           (nreverse props))))))
 
-(defun mindmapper--markdown-format-properties (props)
+(defun emacs-hmm--markdown-format-properties (props)
   "Return a hidden Markdown metadata comment for PROPS."
   (when props
-    (concat "<!-- mindmapper\n"
+    (concat "<!-- emacs-hmm\n"
             (mapconcat (lambda (entry)
                          (format ":%s: %s" (car entry) (cdr entry)))
                        props "\n")
             "\n:END: -->\n")))
 
-(defun mindmapper--markdown-set-property-at (line-start key value)
+(defun emacs-hmm--markdown-set-property-at (line-start key value)
   "Set property KEY to VALUE at Markdown heading LINE-START."
   (let* ((key (upcase key))
-         (props (mindmapper--markdown-get-properties-at line-start))
+         (props (emacs-hmm--markdown-get-properties-at line-start))
          (cell (assoc key props))
-         (bounds (mindmapper--markdown-metadata-bounds line-start)))
+         (bounds (emacs-hmm--markdown-metadata-bounds line-start)))
     (if value
         (if cell
             (setcdr cell value)
@@ -1074,30 +1074,30 @@ sibling labels, defaulting to `mindmapper--edit-occurrences'."
           (delete-region (car bounds) (cdr bounds))
           (when props
             (goto-char (car bounds))
-            (insert (mindmapper--markdown-format-properties props))))
+            (insert (emacs-hmm--markdown-format-properties props))))
       (when value
         (goto-char line-start)
         (end-of-line)
         (insert "\n\n"
-                (mindmapper--markdown-format-properties props))))))
+                (emacs-hmm--markdown-format-properties props))))))
 
-(defun mindmapper--markdown-ensure-id-at (line-start)
+(defun emacs-hmm--markdown-ensure-id-at (line-start)
   "Return Markdown heading LINE-START's ID, creating one when missing."
   (let ((id (cdr (assoc "ID"
-                        (mindmapper--markdown-get-properties-at line-start)))))
+                        (emacs-hmm--markdown-get-properties-at line-start)))))
     (unless (and id (not (string-empty-p id)))
-      (setq id (mindmapper--new-uuid))
-      (mindmapper--markdown-set-property-at line-start "ID" id))
+      (setq id (emacs-hmm--new-uuid))
+      (emacs-hmm--markdown-set-property-at line-start "ID" id))
     id))
 
-(defun mindmapper--markdown-format-detail (text)
+(defun emacs-hmm--markdown-format-detail (text)
   "Return TEXT formatted as Markdown heading body text."
   (when (and text (not (string-empty-p (string-trim text))))
     (let ((fence nil)
           (lines nil))
       (dolist (line (split-string (string-trim-right text "\n") "\n"))
         (let* ((old-fence fence)
-               (next-fence (mindmapper--markdown-update-fence line fence)))
+               (next-fence (emacs-hmm--markdown-update-fence line fence)))
           (setq fence next-fence)
           (push (if (and (null old-fence) (null next-fence)
                          (string-match-p "\\`#+[ \t]" line))
@@ -1106,137 +1106,137 @@ sibling labels, defaulting to `mindmapper--edit-occurrences'."
                 lines)))
       (concat (mapconcat #'identity (nreverse lines) "\n") "\n"))))
 
-(defun mindmapper--markdown-format-heading
+(defun emacs-hmm--markdown-format-heading
     (label level id detail tags links bookmark &optional todo)
   "Return a Markdown heading string with hidden metadata properties."
   (let ((props nil))
     (when id (push (cons "ID" id) props))
     (when tags
       (push (cons "TAGS"
-                  (mapconcat #'mindmapper--org-tag-name tags " "))
+                  (mapconcat #'emacs-hmm--org-tag-name tags " "))
             props))
     (when links
-      (push (cons "LINKS" (mindmapper--org-links-string links)) props))
+      (push (cons "LINKS" (emacs-hmm--org-links-string links)) props))
     (when bookmark (push (cons "BOOKMARK" "t") props))
     (when todo (push (cons "TODO" todo) props))
     (concat
      (make-string level ?#) " " label "\n\n"
-     (mindmapper--markdown-format-properties (nreverse props))
+     (emacs-hmm--markdown-format-properties (nreverse props))
      (if detail
-         (concat "\n" (mindmapper--markdown-format-detail detail))
+         (concat "\n" (emacs-hmm--markdown-format-detail detail))
        ""))))
 
-(defun mindmapper--markdown-edit-source (file fn)
+(defun emacs-hmm--markdown-edit-source (file fn)
   "Edit Markdown word FILE's source buffer after calling FN."
-  (mindmapper--org-edit-source file fn))
+  (emacs-hmm--org-edit-source file fn))
 
-(defun mindmapper--markdown-set-detail-at (line-start text)
+(defun emacs-hmm--markdown-set-detail-at (line-start text)
   "Set Markdown heading LINE-START to have detail body TEXT."
-  (let* ((bounds (mindmapper--markdown-metadata-bounds line-start))
-         (region (mindmapper--markdown-heading-body-region line-start))
-         (formatted (mindmapper--markdown-format-detail text)))
+  (let* ((bounds (emacs-hmm--markdown-metadata-bounds line-start))
+         (region (emacs-hmm--markdown-heading-body-region line-start))
+         (formatted (emacs-hmm--markdown-format-detail text)))
     (goto-char (car region))
     (delete-region (car region) (cdr region))
     (when formatted
       (insert (if bounds "\n" "") formatted))))
 
-(defun mindmapper--markdown-insert-heading (position level label)
+(defun emacs-hmm--markdown-insert-heading (position level label)
   "Insert a Markdown heading for LABEL at POSITION on LEVEL.
 Return the generated ID."
-  (let ((id (mindmapper--new-uuid)))
+  (let ((id (emacs-hmm--new-uuid)))
     (goto-char position)
     (unless (bolp)
       (insert "\n"))
-    (insert (mindmapper--markdown-format-heading label level id nil nil nil nil))
+    (insert (emacs-hmm--markdown-format-heading label level id nil nil nil nil))
     id))
 
-(defun mindmapper--markdown-insert-child-at-buffer (parent-labels label)
+(defun emacs-hmm--markdown-insert-child-at-buffer (parent-labels label)
   "Insert a new Markdown child heading LABEL under PARENT-LABELS."
-  (let* ((pos (mindmapper--markdown-goto-heading parent-labels))
-         (level (mindmapper--markdown-heading-level-at pos))
-         (end (mindmapper--markdown-subtree-end-at pos level)))
-    (mindmapper--markdown-insert-heading end (1+ level) label)
+  (let* ((pos (emacs-hmm--markdown-goto-heading parent-labels))
+         (level (emacs-hmm--markdown-heading-level-at pos))
+         (end (emacs-hmm--markdown-subtree-end-at pos level)))
+    (emacs-hmm--markdown-insert-heading end (1+ level) label)
     (append parent-labels (list label))))
 
-(defun mindmapper--markdown-insert-sibling-at-buffer (labels label)
+(defun emacs-hmm--markdown-insert-sibling-at-buffer (labels label)
   "Insert a sibling Markdown heading LABEL after heading LABELS."
-  (let* ((pos (mindmapper--markdown-goto-heading labels))
-         (level (mindmapper--markdown-heading-level-at pos)))
+  (let* ((pos (emacs-hmm--markdown-goto-heading labels))
+         (level (emacs-hmm--markdown-heading-level-at pos)))
     (when (= level 1)
       (user-error "Cannot add a sibling to the root node"))
-    (let ((end (mindmapper--markdown-subtree-end-at pos level)))
-      (mindmapper--markdown-insert-heading end level label)
+    (let ((end (emacs-hmm--markdown-subtree-end-at pos level)))
+      (emacs-hmm--markdown-insert-heading end level label)
       (append (butlast labels) (list label)))))
 
-(defun mindmapper--markdown-insert-tree-headings (nodes level)
+(defun emacs-hmm--markdown-insert-tree-headings (nodes level)
   "Insert NODES as Markdown headings at LEVEL in the current buffer."
   (dolist (node nodes)
-    (let ((id (mindmapper--new-uuid)))
-      (insert (mindmapper--markdown-format-heading
+    (let ((id (emacs-hmm--new-uuid)))
+      (insert (emacs-hmm--markdown-format-heading
                (car node) level id nil nil nil nil))
-      (mindmapper--markdown-insert-tree-headings (cdr node) (1+ level)))))
+      (emacs-hmm--markdown-insert-tree-headings (cdr node) (1+ level)))))
 
-(defun mindmapper--markdown-write-tags (file labels tags)
+(defun emacs-hmm--markdown-write-tags (file labels tags)
   "Write tags TAGS into Markdown metadata for heading LABELS in FILE."
-  (mindmapper--markdown-edit-source
+  (emacs-hmm--markdown-edit-source
    file
    (lambda ()
      (save-excursion
-       (let ((pos (mindmapper--markdown-goto-heading labels)))
-         (mindmapper--markdown-set-property-at
+       (let ((pos (emacs-hmm--markdown-goto-heading labels)))
+         (emacs-hmm--markdown-set-property-at
           pos "TAGS"
           (and tags
-               (mapconcat #'mindmapper--org-tag-name tags " "))))))))
+               (mapconcat #'emacs-hmm--org-tag-name tags " "))))))))
 
-(defun mindmapper--markdown-write-bookmark (file labels bookmarked)
+(defun emacs-hmm--markdown-write-bookmark (file labels bookmarked)
   "Set or clear BOOKMARK metadata for Markdown heading LABELS in FILE."
-  (mindmapper--markdown-edit-source
+  (emacs-hmm--markdown-edit-source
    file
    (lambda ()
      (save-excursion
-       (let ((pos (mindmapper--markdown-goto-heading labels)))
-         (mindmapper--markdown-set-property-at
+       (let ((pos (emacs-hmm--markdown-goto-heading labels)))
+         (emacs-hmm--markdown-set-property-at
           pos "BOOKMARK" (and bookmarked "t")))))))
 
-(defun mindmapper--markdown-update-links-at (line-start fn)
+(defun emacs-hmm--markdown-update-links-at (line-start fn)
   "Update LINKS metadata at Markdown heading LINE-START using FN on IDs."
-  (let* ((props (mindmapper--markdown-get-properties-at line-start))
-         (ids (mindmapper--org-parse-links
+  (let* ((props (emacs-hmm--markdown-get-properties-at line-start))
+         (ids (emacs-hmm--org-parse-links
                (or (cdr (assoc "LINKS" props)) "")))
          (new (funcall fn (delete-dups (copy-sequence ids)))))
-    (mindmapper--markdown-set-property-at
+    (emacs-hmm--markdown-set-property-at
      line-start "LINKS"
-     (and new (mindmapper--org-links-string new)))))
+     (and new (emacs-hmm--org-links-string new)))))
 
-(defun mindmapper--markdown-add-link-file (file a-labels b-labels
+(defun emacs-hmm--markdown-add-link-file (file a-labels b-labels
                                                 &optional a-occ b-occ)
   "Add a reciprocal Markdown metadata link between A-LABELS and B-LABELS.
 A-OCC and B-OCC disambiguate duplicate labels."
   (unless (equal a-labels b-labels)
-    (mindmapper--markdown-edit-source
+    (emacs-hmm--markdown-edit-source
      file
      (lambda ()
        (save-excursion
-         (let* ((mindmapper--edit-occurrences a-occ)
-                (pos (mindmapper--markdown-goto-heading a-labels))
-                (a-id (mindmapper--markdown-ensure-id-at pos))
-                (mindmapper--edit-occurrences b-occ)
-                (pos (mindmapper--markdown-goto-heading b-labels))
-                (b-id (mindmapper--markdown-ensure-id-at pos)))
+         (let* ((emacs-hmm--edit-occurrences a-occ)
+                (pos (emacs-hmm--markdown-goto-heading a-labels))
+                (a-id (emacs-hmm--markdown-ensure-id-at pos))
+                (emacs-hmm--edit-occurrences b-occ)
+                (pos (emacs-hmm--markdown-goto-heading b-labels))
+                (b-id (emacs-hmm--markdown-ensure-id-at pos)))
            (unless (equal a-id b-id)
-             (let ((mindmapper--edit-occurrences a-occ)
-                   (pos (mindmapper--markdown-goto-heading a-labels)))
-               (mindmapper--markdown-update-links-at
+             (let ((emacs-hmm--edit-occurrences a-occ)
+                   (pos (emacs-hmm--markdown-goto-heading a-labels)))
+               (emacs-hmm--markdown-update-links-at
                 pos (lambda (ids)
                       (if (member b-id ids) ids
                         (append ids (list b-id))))))
-             (let ((mindmapper--edit-occurrences b-occ)
-                   (pos (mindmapper--markdown-goto-heading b-labels)))
-               (mindmapper--markdown-update-links-at
+             (let ((emacs-hmm--edit-occurrences b-occ)
+                   (pos (emacs-hmm--markdown-goto-heading b-labels)))
+               (emacs-hmm--markdown-update-links-at
                 pos (lambda (ids)
                       (if (member a-id ids) ids
                         (append ids (list a-id)))))))))))))
-(defun mindmapper--markdown-remove-id-from-links (id)
+(defun emacs-hmm--markdown-remove-id-from-links (id)
   "Remove target ID from all Markdown LINKS metadata in this buffer."
   (when id
     (let (positions)
@@ -1248,20 +1248,20 @@ A-OCC and B-OCC disambiguate duplicate labels."
                    (line (buffer-substring-no-properties
                           line-start (line-end-position)))
                    (old-fence fence)
-                   (next-fence (mindmapper--markdown-update-fence line fence)))
+                   (next-fence (emacs-hmm--markdown-update-fence line fence)))
               (setq fence next-fence)
               (when (and (null old-fence) (null next-fence)
-                         (mindmapper--markdown-split-heading line))
+                         (emacs-hmm--markdown-split-heading line))
                 (push line-start positions)))
             (forward-line 1))))
       (dolist (pos (sort positions #'>))
         (save-excursion
-          (mindmapper--markdown-update-links-at
+          (emacs-hmm--markdown-update-links-at
            pos (lambda (ids) (delete id ids))))))))
 
-(defun mindmapper--markdown-point-path ()
+(defun emacs-hmm--markdown-point-path ()
   "Return the structural path of the Markdown heading containing point."
-  (when (mindmapper--markdown-source-p)
+  (when (emacs-hmm--markdown-source-p)
     (let ((target (line-beginning-position))
           (fence nil)
           (stack nil)
@@ -1275,9 +1275,9 @@ A-OCC and B-OCC disambiguate duplicate labels."
               (let* ((line (buffer-substring-no-properties
                             (line-beginning-position) (line-end-position)))
                      (old-fence fence)
-                     (next-fence (mindmapper--markdown-update-fence line fence))
+                     (next-fence (emacs-hmm--markdown-update-fence line fence))
                      (heading (and (null old-fence) (null next-fence)
-                                   (mindmapper--markdown-split-heading line))))
+                                   (emacs-hmm--markdown-split-heading line))))
                 (setq fence next-fence)
                 (when heading
                   (let ((level (nth 0 heading)))
@@ -1298,12 +1298,12 @@ A-OCC and B-OCC disambiguate duplicate labels."
                 (forward-line 1))))))
       found)))
 
-(defun mindmapper--org-point-path ()
+(defun emacs-hmm--org-point-path ()
   "Return the structural path of the heading containing point.
 Works for both Org and Markdown mind map buffers."
-  (if (mindmapper--markdown-source-p)
-      (mindmapper--markdown-point-path)
-    (when (mindmapper--org-source-p)
+  (if (emacs-hmm--markdown-source-p)
+      (emacs-hmm--markdown-point-path)
+    (when (emacs-hmm--org-source-p)
       (let ((target (line-beginning-position))
             (stack nil)
             (found '(root)))
@@ -1330,20 +1330,20 @@ Works for both Org and Markdown mind map buffers."
                       (push (list level path 0) stack))))))))
         found))))
 
-(defun mindmapper--org-write-tags (file labels tags)
+(defun emacs-hmm--org-write-tags (file labels tags)
   "Write native Org tags TAGS on heading LABELS in FILE."
-  (mindmapper--org-edit-source
+  (emacs-hmm--org-edit-source
    file
    (lambda ()
      (save-excursion
        (pcase-let ((`(,pos . ,level)
-                    (mindmapper--org-find-heading-for-edit labels)))
-         (mindmapper--org-set-tags-at pos level tags))))))
+                    (emacs-hmm--org-find-heading-for-edit labels)))
+         (emacs-hmm--org-set-tags-at pos level tags))))))
 
-(defun mindmapper--org-tree-annotations (file)
+(defun emacs-hmm--org-tree-annotations (file)
   "Return annotation hashes derived from structured map FILE.
 The plist contains :details, :tags, :links, :bookmarks and :todo."
-  (let* ((mindmapper--tree (mindmapper-parse-file file))
+  (let* ((emacs-hmm--tree (emacs-hmm-parse-file file))
          (details (make-hash-table :test 'equal))
          (tags (make-hash-table :test 'equal))
          (links (make-hash-table :test 'equal))
@@ -1351,29 +1351,29 @@ The plist contains :details, :tags, :links, :bookmarks and :todo."
          (todo (make-hash-table :test 'equal))
          (id-map (make-hash-table :test 'equal))
          (node-links (make-hash-table :test 'equal))
-         (root-label (mindmapper-node-label mindmapper--tree)))
+         (root-label (emacs-hmm-node-label emacs-hmm--tree)))
     (cl-labels
         ((walk (node path labels)
-           (when (mindmapper-node-detail node)
-             (puthash labels (mindmapper-node-detail node) details))
-           (when (mindmapper-node-tags node)
-             (puthash labels (copy-sequence (mindmapper-node-tags node)) tags))
-           (when (mindmapper-node-bookmark node)
+           (when (emacs-hmm-node-detail node)
+             (puthash labels (emacs-hmm-node-detail node) details))
+           (when (emacs-hmm-node-tags node)
+             (puthash labels (copy-sequence (emacs-hmm-node-tags node)) tags))
+           (when (emacs-hmm-node-bookmark node)
              (puthash labels path bookmarks))
-           (when (mindmapper-node-todo node)
-             (puthash labels (mindmapper-node-todo node) todo))
-           (when (mindmapper-node-id node)
-             (puthash (mindmapper-node-id node) labels id-map))
-           (when (mindmapper-node-links node)
-             (puthash labels (copy-sequence (mindmapper-node-links node))
+           (when (emacs-hmm-node-todo node)
+             (puthash labels (emacs-hmm-node-todo node) todo))
+           (when (emacs-hmm-node-id node)
+             (puthash (emacs-hmm-node-id node) labels id-map))
+           (when (emacs-hmm-node-links node)
+             (puthash labels (copy-sequence (emacs-hmm-node-links node))
                       node-links))
            (let ((index 0))
-             (dolist (child (mindmapper-node-children node))
+             (dolist (child (emacs-hmm-node-children node))
                (walk child
                      (append path (list index))
-                     (append labels (list (mindmapper-node-label child))))
+                     (append labels (list (emacs-hmm-node-label child))))
                (setq index (1+ index))))))
-      (walk mindmapper--tree '(root) (list root-label)))
+      (walk emacs-hmm--tree '(root) (list root-label)))
     (maphash
      (lambda (labels ids)
        (dolist (id ids)
@@ -1382,15 +1382,15 @@ The plist contains :details, :tags, :links, :bookmarks and :todo."
              (cl-pushnew target (gethash labels links) :test #'equal)
              (cl-pushnew labels (gethash target links) :test #'equal)))))
      node-links)
-    (list :tree mindmapper--tree
+    (list :tree emacs-hmm--tree
           :details details :tags tags :links links :bookmarks bookmarks
           :todo todo)))
 
-(defun mindmapper--read-view-annotations (file)
+(defun emacs-hmm--read-view-annotations (file)
   "Return all view annotation tables for FILE.
 Org/Markdown metadata is parsed once from FILE."
-  (if (and file (mindmapper--structured-file-p file))
-      (mindmapper--org-tree-annotations file)
+  (if (and file (emacs-hmm--structured-file-p file))
+      (emacs-hmm--org-tree-annotations file)
     (list :tree nil
           :details (make-hash-table :test 'equal)
           :tags (make-hash-table :test 'equal)
@@ -1398,46 +1398,46 @@ Org/Markdown metadata is parsed once from FILE."
           :bookmarks (make-hash-table :test 'equal)
           :todo (make-hash-table :test 'equal))))
 
-(defun mindmapper--org-update-links-at (line-start fn)
+(defun emacs-hmm--org-update-links-at (line-start fn)
   "Update LINKS property at heading LINE-START using FN on IDs."
-  (let* ((props (mindmapper--org-get-properties-at line-start))
-         (ids (mindmapper--org-parse-links
+  (let* ((props (emacs-hmm--org-get-properties-at line-start))
+         (ids (emacs-hmm--org-parse-links
                (or (cdr (assoc "LINKS" props)) "")))
          (new (funcall fn (delete-dups (copy-sequence ids)))))
-    (mindmapper--org-set-property-at
+    (emacs-hmm--org-set-property-at
      line-start "LINKS"
-     (and new (mindmapper--org-links-string new)))))
+     (and new (emacs-hmm--org-links-string new)))))
 
-(defun mindmapper--org-add-link-file (file a-labels b-labels
+(defun emacs-hmm--org-add-link-file (file a-labels b-labels
                                            &optional a-occ b-occ)
   "Add a reciprocal Org link between A-LABELS and B-LABELS in FILE.
 A-OCC and B-OCC disambiguate duplicate labels."
   (unless (equal a-labels b-labels)
-    (mindmapper--org-edit-source
+    (emacs-hmm--org-edit-source
      file
      (lambda ()
        (save-excursion
-         (let* ((mindmapper--edit-occurrences a-occ)
-                (pos (mindmapper--org-goto-heading a-labels))
-                (a-id (mindmapper--org-ensure-id-at pos))
-                (mindmapper--edit-occurrences b-occ)
-                (pos (mindmapper--org-goto-heading b-labels))
-                (b-id (mindmapper--org-ensure-id-at pos)))
+         (let* ((emacs-hmm--edit-occurrences a-occ)
+                (pos (emacs-hmm--org-goto-heading a-labels))
+                (a-id (emacs-hmm--org-ensure-id-at pos))
+                (emacs-hmm--edit-occurrences b-occ)
+                (pos (emacs-hmm--org-goto-heading b-labels))
+                (b-id (emacs-hmm--org-ensure-id-at pos)))
            (unless (equal a-id b-id)
-             (let ((mindmapper--edit-occurrences a-occ)
-                   (pos (mindmapper--org-goto-heading a-labels)))
-               (mindmapper--org-update-links-at
+             (let ((emacs-hmm--edit-occurrences a-occ)
+                   (pos (emacs-hmm--org-goto-heading a-labels)))
+               (emacs-hmm--org-update-links-at
                 pos (lambda (ids)
                       (if (member b-id ids) ids
                         (append ids (list b-id))))))
-             (let ((mindmapper--edit-occurrences b-occ)
-                   (pos (mindmapper--org-goto-heading b-labels)))
-               (mindmapper--org-update-links-at
+             (let ((emacs-hmm--edit-occurrences b-occ)
+                   (pos (emacs-hmm--org-goto-heading b-labels)))
+               (emacs-hmm--org-update-links-at
                 pos (lambda (ids)
                       (if (member a-id ids) ids
                         (append ids (list a-id)))))))))))))
 
-(defun mindmapper--org-remove-id-from-links (id)
+(defun emacs-hmm--org-remove-id-from-links (id)
   "Remove target ID from all LINKS properties in the current Org buffer."
   (when id
     (let (positions)
@@ -1447,116 +1447,116 @@ A-OCC and B-OCC disambiguate duplicate labels."
           (push (match-beginning 0) positions)))
       (dolist (pos (sort positions #'>))
         (save-excursion
-          (mindmapper--org-update-links-at
+          (emacs-hmm--org-update-links-at
            pos (lambda (ids) (delete id ids))))))))
 
-(defun mindmapper--org-write-bookmark (file labels bookmarked)
+(defun emacs-hmm--org-write-bookmark (file labels bookmarked)
   "Set or clear the BOOKMARK heading property for LABELS in FILE."
-  (mindmapper--org-edit-source
+  (emacs-hmm--org-edit-source
    file
    (lambda ()
      (save-excursion
-       (let ((pos (mindmapper--org-goto-heading labels)))
-         (mindmapper--org-set-property-at
+       (let ((pos (emacs-hmm--org-goto-heading labels)))
+         (emacs-hmm--org-set-property-at
           pos "BOOKMARK" (and bookmarked "t")))))))
 
 ;;; Shared tree and view helpers
 
-(defconst mindmapper--root-path '(root)
+(defconst emacs-hmm--root-path '(root)
   "Path of the root node.  Paths are lists of child indices.")
 
 
-(defvar-local mindmapper--marked nil
+(defvar-local emacs-hmm--marked nil
   "Hash table of paths marked for moving, deleting and freeform views.")
 
-(defvar-local mindmapper--tree nil
+(defvar-local emacs-hmm--tree nil
   "Root node of the map shown in the current buffer.")
 
-(defvar-local mindmapper--details nil
+(defvar-local emacs-hmm--details nil
   "Hash table of node detail texts, keyed by label paths.")
 
-(defvar-local mindmapper--links nil
+(defvar-local emacs-hmm--links nil
   "Hash table of label paths to lists of linked label paths.")
 
 
-(defvar-local mindmapper--tags nil
+(defvar-local emacs-hmm--tags nil
   "Hash table of node tag lists, keyed by label paths.")
 
-(defvar-local mindmapper--bookmarks nil
+(defvar-local emacs-hmm--bookmarks nil
   "Hash table of bookmarked label paths in the current map.")
 
-(defvar-local mindmapper--todo nil
+(defvar-local emacs-hmm--todo nil
   "Hash table mapping label paths to \"TODO\" or \"DONE\" states.")
 
 
-(defvar-local mindmapper-detail--context nil
+(defvar-local emacs-hmm-detail--context nil
   "Node context for the detail buffer being viewed.")
 
-(defun mindmapper--path-labels (path)
+(defun emacs-hmm--path-labels (path)
   "Return the labels from the root down to PATH."
-  (let ((node mindmapper--tree)
-        (labels (list (mindmapper-node-label mindmapper--tree))))
+  (let ((node emacs-hmm--tree)
+        (labels (list (emacs-hmm-node-label emacs-hmm--tree))))
     (dolist (index (cdr path))
-      (setq node (nth index (mindmapper-node-children node)))
-      (push (mindmapper-node-label node) labels))
+      (setq node (nth index (emacs-hmm-node-children node)))
+      (push (emacs-hmm-node-label node) labels))
     (nreverse labels)))
 
 
-(defun mindmapper--path-occurrences (path)
+(defun emacs-hmm--path-occurrences (path)
   "Return per-level duplicate-label occurrence indices for structural PATH.
 Each element counts earlier siblings with the same label as the node at
 that level; the root entry is always 0."
-  (when (and mindmapper--tree path)
-    (let ((node mindmapper--tree)
+  (when (and emacs-hmm--tree path)
+    (let ((node emacs-hmm--tree)
           (occurrences (list 0)))
       (dolist (index (cdr path) (nreverse occurrences))
-        (let* ((children (mindmapper-node-children node))
+        (let* ((children (emacs-hmm-node-children node))
                (child (nth index children))
-               (label (mindmapper-node-label child))
+               (label (emacs-hmm-node-label child))
                (occurrence
                 (cl-loop for i from 0 below index
-                         count (equal (mindmapper-node-label
+                         count (equal (emacs-hmm-node-label
                                        (nth i children))
                                       label))))
           (push occurrence occurrences)
           (setq node child))))))
 
 
-(defun mindmapper-view--labels-ambiguous-p (path)
+(defun emacs-hmm-view--labels-ambiguous-p (path)
   "Return non-nil when PATH has a duplicate-label sibling at any level."
-  (let ((node mindmapper--tree)
+  (let ((node emacs-hmm--tree)
         (ambiguous nil))
     (dolist (index (cdr path) ambiguous)
-      (let* ((children (mindmapper-node-children node))
-             (label (mindmapper-node-label (nth index children)))
+      (let* ((children (emacs-hmm-node-children node))
+             (label (emacs-hmm-node-label (nth index children)))
              (matches (cl-count-if
                        (lambda (child)
-                         (equal (mindmapper-node-label child) label))
+                         (equal (emacs-hmm-node-label child) label))
                        children)))
         (when (> matches 1)
           (setq ambiguous t))
         (setq node (nth index children))))))
 
-(defun mindmapper--child-path (path index)
+(defun emacs-hmm--child-path (path index)
   "Return the path of child INDEX of the node at PATH."
   (append path (list index)))
 
-(defun mindmapper--code-block-at (path)
+(defun emacs-hmm--code-block-at (path)
   "Return the code block entry for the node at PATH, or nil."
-  (when mindmapper--tree
-    (let* ((node (ignore-errors (mindmapper--node-at path)))
+  (when emacs-hmm--tree
+    (let* ((node (ignore-errors (emacs-hmm--node-at path)))
            (language (and node
-                          (mindmapper--code-block-language
-                           (mindmapper-node-label node)))))
+                          (emacs-hmm--code-block-language
+                           (emacs-hmm-node-label node)))))
       (when language
         (list :language language
               :text (mapconcat
                      (lambda (child)
-                       (mindmapper--code-line-text
-                        (mindmapper-node-label child)))
-                     (mindmapper-node-children node)
+                       (emacs-hmm--code-line-text
+                        (emacs-hmm-node-label child)))
+                     (emacs-hmm-node-children node)
                      "\n"))))))
-(defun mindmapper--wrap-text (text width)
+(defun emacs-hmm--wrap-text (text width)
   "Split TEXT into lines of at most WIDTH columns.
 Break at spaces; a word longer than WIDTH is split.  When WIDTH is nil
 or non-positive, return TEXT as a single line."
@@ -1584,13 +1584,13 @@ or non-positive, return TEXT as a single line."
         (push current lines))
       (nreverse lines))))
 
-(defun mindmapper--path-prefix-p (prefix path)
+(defun emacs-hmm--path-prefix-p (prefix path)
   "Return non-nil when PREFIX is PATH or one of its ancestors."
   (and (<= (length prefix) (length path))
        (equal prefix (cl-subseq path 0 (length prefix)))))
 
 
-(defun mindmapper--code-block-language (label)
+(defun emacs-hmm--code-block-language (label)
   "Return the language of code block LABEL, or nil if LABEL is not one.
 LABEL is a code block when it is `Code' or `Code: LANGUAGE'."
   (when (string-match "\\`Code\\(?::[[:space:]]*\\(.*\\)\\)?\\'" label)
@@ -1599,16 +1599,16 @@ LABEL is a code block when it is `Code' or `Code: LANGUAGE'."
           "text"
         (string-trim language)))))
 
-(defun mindmapper--code-line-text (label)
+(defun emacs-hmm--code-line-text (label)
   "Return code line LABEL without its `| ' source marker."
   (cond
    ((string= label "|") "")
    ((string-prefix-p "| " label) (substring label 2))
    (t label)))
 
-(defun mindmapper--code-mode (language)
+(defun emacs-hmm--code-mode (language)
   "Return the major mode used to fontify LANGUAGE."
-  (let* ((entry (assoc language mindmapper-code-block-languages))
+  (let* ((entry (assoc language emacs-hmm-code-block-languages))
          (mode (cdr entry)))
     (cond
      ((and mode (fboundp mode)) mode)
@@ -1617,9 +1617,9 @@ LABEL is a code block when it is `Code' or `Code: LANGUAGE'."
       (intern-soft (concat language "-mode")))
      (t 'fundamental-mode))))
 
-(defun mindmapper--fontify-code-block-1 (language lines)
+(defun emacs-hmm--fontify-code-block-1 (language lines)
   "Fontify LINES as LANGUAGE and return propertized line strings."
-  (let ((mode (mindmapper--code-mode language)))
+  (let ((mode (emacs-hmm--code-mode language)))
     (condition-case nil
         (let ((inhibit-message t))
           (with-temp-buffer
@@ -1632,7 +1632,7 @@ LABEL is a code block when it is `Code' or `Code: LANGUAGE'."
                 (let ((line (buffer-substring (line-beginning-position)
                                               (line-end-position))))
                   (add-face-text-property 0 (length line)
-                                          'mindmapper-code-block t line)
+                                          'emacs-hmm-code-block t line)
                   (push line result))
                 (forward-line 1))
               (nreverse result))))
@@ -1640,123 +1640,123 @@ LABEL is a code block when it is `Code' or `Code: LANGUAGE'."
        (mapcar (lambda (line)
                  (let ((copy (copy-sequence line)))
                    (add-face-text-property 0 (length copy)
-                                           'mindmapper-code-block t copy)
+                                           'emacs-hmm-code-block t copy)
                    copy))
                lines)))))
 
 
-(defun mindmapper--tag-suffix (tags path)
+(defun emacs-hmm--tag-suffix (tags path)
   "Return the propertized inline tag suffix for TAGS at PATH."
   (when tags
     (let ((text (mapconcat (lambda (tag) (concat "#" tag)) tags " ")))
-      (when (and mindmapper-tag-display-limit
-                 (> (length text) mindmapper-tag-display-limit))
+      (when (and emacs-hmm-tag-display-limit
+                 (> (length text) emacs-hmm-tag-display-limit))
         (setq text (truncate-string-to-width
-                    text mindmapper-tag-display-limit nil nil "…")))
+                    text emacs-hmm-tag-display-limit nil nil "…")))
       (concat " " (propertize text
-                              'face 'mindmapper-tag
-                              'mindmapper-path path)))))
+                              'face 'emacs-hmm-tag
+                              'emacs-hmm-path path)))))
 
 
 ;;; View state and commands
 
-(defvar-local mindmapper--collapsed nil
+(defvar-local emacs-hmm--collapsed nil
   "Hash table of collapsed node paths in the current buffer.")
 
-(defvar-local mindmapper--source nil
+(defvar-local emacs-hmm--source nil
   "Source buffer the view was built from.")
 
-(defvar-local mindmapper--file nil
+(defvar-local emacs-hmm--file nil
   "File the view was built from, if any.")
 
 
-(defvar-local mindmapper--nav-history nil
+(defvar-local emacs-hmm--nav-history nil
   "Label paths visited by jumps in this view.")
-(defvar-local mindmapper--nav-index -1
-  "Current position in `mindmapper--nav-history'.")
-(defvar-local mindmapper--nav-suppress nil
+(defvar-local emacs-hmm--nav-index -1
+  "Current position in `emacs-hmm--nav-history'.")
+(defvar-local emacs-hmm--nav-suppress nil
   "Non-nil while moving through navigation history.")
 
 
-(defun mindmapper--breadcrumb (path)
+(defun emacs-hmm--breadcrumb (path)
   "Return a readable breadcrumb for the node at PATH.
 Return a dash when PATH no longer names a node."
   (if (null path)
       "—"
     (condition-case nil
-        (let ((node mindmapper--tree)
-              (parts (list (mindmapper-node-label mindmapper--tree))))
+        (let ((node emacs-hmm--tree)
+              (parts (list (emacs-hmm-node-label emacs-hmm--tree))))
           (dolist (index (cdr path))
-            (setq node (nth index (mindmapper-node-children node)))
-            (push (mindmapper-node-label node) parts))
+            (setq node (nth index (emacs-hmm-node-children node)))
+            (push (emacs-hmm-node-label node) parts))
           (mapconcat #'identity (nreverse parts) " › "))
       (error "—"))))
 
 
-(defun mindmapper--path-at-point ()
+(defun emacs-hmm--path-at-point ()
   "Return the node path at point, or nil."
-  (or (get-text-property (point) 'mindmapper-path)
+  (or (get-text-property (point) 'emacs-hmm-path)
       (and (> (point) (point-min))
-           (get-text-property (1- (point)) 'mindmapper-path))))
+           (get-text-property (1- (point)) 'emacs-hmm-path))))
 
-(defun mindmapper--find-path (path)
+(defun emacs-hmm--find-path (path)
   "Return the buffer position where the node at PATH starts, or nil."
   (let ((position (point-min))
         (limit (point-max))
         (found nil))
     (while (and (< position limit) (not found))
-      (if (equal (get-text-property position 'mindmapper-path) path)
+      (if (equal (get-text-property position 'emacs-hmm-path) path)
           (setq found position)
         (setq position (next-single-property-change
-                        position 'mindmapper-path nil limit))))
+                        position 'emacs-hmm-path nil limit))))
     found))
 
-(defun mindmapper--node-at (path)
+(defun emacs-hmm--node-at (path)
   "Return the node at PATH in the current map."
-  (let ((node mindmapper--tree))
+  (let ((node emacs-hmm--tree))
     (dolist (index (cdr path))
-      (setq node (nth index (mindmapper-node-children node))))
+      (setq node (nth index (emacs-hmm-node-children node))))
     (or node (user-error "No such node"))))
 
 
-(defun mindmapper--subtree-paths (node path)
+(defun emacs-hmm--subtree-paths (node path)
   "Return PATH and the paths of all NODE's descendants."
   (let (paths)
     (cl-labels ((walk (n p)
                   (push p paths)
                   (let ((index 0))
-                    (dolist (child (mindmapper-node-children n))
-                      (walk child (mindmapper--child-path p index))
+                    (dolist (child (emacs-hmm-node-children n))
+                      (walk child (emacs-hmm--child-path p index))
                       (setq index (1+ index))))))
       (walk node path))
     (nreverse paths)))
 
 
-(defun mindmapper--marked-paths ()
+(defun emacs-hmm--marked-paths ()
   "Return valid marked paths, dropping marks nested under other marks."
   (let ((paths nil))
-    (when mindmapper--marked
+    (when emacs-hmm--marked
       (maphash (lambda (path _value)
-                 (when (and (not (equal path mindmapper--root-path))
-                            (ignore-errors (mindmapper--node-at path) t))
+                 (when (and (not (equal path emacs-hmm--root-path))
+                            (ignore-errors (emacs-hmm--node-at path) t))
                    (push path paths)))
-               mindmapper--marked))
+               emacs-hmm--marked))
     (let ((sorted (sort paths (lambda (a b) (< (length a) (length b)))))
           (result nil))
       (dolist (path sorted)
         (unless (cl-some (lambda (other)
-                           (mindmapper--path-prefix-p other path))
+                           (emacs-hmm--path-prefix-p other path))
                          result)
           (push path result)))
       (nreverse result))))
 
-(defun mindmapper--markdown-shift-headings (text delta)
+(defun emacs-hmm--markdown-shift-headings (text delta)
   "Shift Markdown heading levels in TEXT by DELTA, preserving fences."
   (let ((fence nil)
         (lines nil))
     (dolist (line (split-string text "\n"))
       (let* ((old-fence fence)
-             (next-fence (mindmapper--markdown-update-fence line fence))
+             (next-fence (emacs-hmm--markdown-update-fence line fence))
              (heading (and (null old-fence) (null next-fence)
                            (string-match "\\`\\(#+\\)[ \t]" line))))
         (setq fence next-fence)
@@ -1768,35 +1768,35 @@ Return a dash when PATH no longer names a node."
               lines)))
     (mapconcat #'identity (nreverse lines) "\n")))
 
-(defun mindmapper--move-nodes-to (nodes dest-labels &optional node-paths dest-path)
+(defun emacs-hmm--move-nodes-to (nodes dest-labels &optional node-paths dest-path)
   "Move NODES, a list of label paths, under the node DEST-LABELS.
 NODE-PATHS and DEST-PATH disambiguate duplicate labels.  The source file
 is edited and saved; every view is refreshed."
-  (mindmapper-view--ensure-source-current)
+  (emacs-hmm-view--ensure-source-current)
   (let ((node-pairs
          (cl-loop for labels in nodes
                   for path in node-paths
                   collect (list labels
                                 (and path
-                                     (mindmapper--path-occurrences path)))))
+                                     (emacs-hmm--path-occurrences path)))))
         (dest-occ (and dest-path
-                       (mindmapper--path-occurrences dest-path)))
-        (source (mindmapper--live-source)))
+                       (emacs-hmm--path-occurrences dest-path)))
+        (source (emacs-hmm--live-source)))
     (unless source
       (user-error "Source buffer is gone"))
     (with-current-buffer source (save-excursion
       (when (buffer-modified-p)
         (user-error "Source buffer has unsaved changes; save it first"))
-      (mindmapper--sync-source-buffer source)
+      (emacs-hmm--sync-source-buffer source)
       (cond
-       ((mindmapper--org-source-p)
+       ((emacs-hmm--org-source-p)
         (let ((records nil))
           (dolist (pair node-pairs)
             (let* ((labels (car pair))
-                   (mindmapper--edit-occurrences (cadr pair))
-                   (pos (mindmapper--org-goto-heading labels))
-                   (level (mindmapper--org-heading-level-at pos))
-                   (end (mindmapper--org-subtree-end-at pos level)))
+                   (emacs-hmm--edit-occurrences (cadr pair))
+                   (pos (emacs-hmm--org-goto-heading labels))
+                   (level (emacs-hmm--org-heading-level-at pos))
+                   (end (emacs-hmm--org-subtree-end-at pos level)))
               (push (list (line-beginning-position) end level
                           (buffer-substring-no-properties
                            (line-beginning-position) end))
@@ -1804,10 +1804,10 @@ is edited and saved; every view is refreshed."
           (dolist (record (sort (copy-sequence records)
                                 (lambda (a b) (> (car a) (car b)))))
             (delete-region (nth 0 record) (nth 1 record)))
-          (let* ((mindmapper--edit-occurrences dest-occ)
-                 (dest-pos (mindmapper--org-goto-heading dest-labels))
-                 (dest-level (mindmapper--org-heading-level-at dest-pos))
-                 (insert-at (mindmapper--org-subtree-end-at
+          (let* ((emacs-hmm--edit-occurrences dest-occ)
+                 (dest-pos (emacs-hmm--org-goto-heading dest-labels))
+                 (dest-level (emacs-hmm--org-heading-level-at dest-pos))
+                 (insert-at (emacs-hmm--org-subtree-end-at
                              dest-pos dest-level)))
             (goto-char insert-at)
             (unless (bolp)
@@ -1832,14 +1832,14 @@ is edited and saved; every view is refreshed."
                 (unless (string-suffix-p "\n" text)
                   (setq text (concat text "\n")))
                 (insert text))))))
-       ((mindmapper--markdown-source-p)
+       ((emacs-hmm--markdown-source-p)
         (let ((records nil))
           (dolist (pair node-pairs)
             (let* ((labels (car pair))
-                   (mindmapper--edit-occurrences (cadr pair))
-                   (pos (mindmapper--markdown-goto-heading labels))
-                   (level (mindmapper--markdown-heading-level-at pos))
-                   (end (mindmapper--markdown-subtree-end-at pos level)))
+                   (emacs-hmm--edit-occurrences (cadr pair))
+                   (pos (emacs-hmm--markdown-goto-heading labels))
+                   (level (emacs-hmm--markdown-heading-level-at pos))
+                   (end (emacs-hmm--markdown-subtree-end-at pos level)))
               (push (list (line-beginning-position) end level
                           (buffer-substring-no-properties
                            (line-beginning-position) end))
@@ -1847,10 +1847,10 @@ is edited and saved; every view is refreshed."
           (dolist (record (sort (copy-sequence records)
                                 (lambda (a b) (> (car a) (car b)))))
             (delete-region (nth 0 record) (nth 1 record)))
-          (let* ((mindmapper--edit-occurrences dest-occ)
-                 (dest-pos (mindmapper--markdown-goto-heading dest-labels))
-                 (dest-level (mindmapper--markdown-heading-level-at dest-pos))
-                 (insert-at (mindmapper--markdown-subtree-end-at
+          (let* ((emacs-hmm--edit-occurrences dest-occ)
+                 (dest-pos (emacs-hmm--markdown-goto-heading dest-labels))
+                 (dest-level (emacs-hmm--markdown-heading-level-at dest-pos))
+                 (insert-at (emacs-hmm--markdown-subtree-end-at
                              dest-pos dest-level)))
             (goto-char insert-at)
             (unless (bolp)
@@ -1859,59 +1859,59 @@ is edited and saved; every view is refreshed."
                                   (lambda (a b) (< (car a) (car b)))))
               (let* ((old-level (nth 2 record))
                      (delta (- (1+ dest-level) old-level))
-                     (text (mindmapper--markdown-shift-headings
+                     (text (emacs-hmm--markdown-shift-headings
                             (nth 3 record) delta)))
                 (unless (string-suffix-p "\n" text)
                   (setq text (concat text "\n")))
                 (insert text))))))
        (t (user-error "Unsupported map format")))
-      (mindmapper--save-source-buffer source)
-      (setq mindmapper--marked nil)))
+      (emacs-hmm--save-source-buffer source)
+      (setq emacs-hmm--marked nil)))
     (dolist (old nodes)
       (let ((new (append dest-labels (list (car (last old))))))
-        (mindmapper--remap-details old new)
-        (mindmapper--remap-tags old new)
-        (mindmapper--remap-links old new)
-        (mindmapper--remap-bookmarks old new)
-        (mindmapper--remap-todo old new)))
-    (ignore-errors (mindmapper--path-for-labels dest-labels))))
+        (emacs-hmm--remap-details old new)
+        (emacs-hmm--remap-tags old new)
+        (emacs-hmm--remap-links old new)
+        (emacs-hmm--remap-bookmarks old new)
+        (emacs-hmm--remap-todo old new)))
+    (ignore-errors (emacs-hmm--path-for-labels dest-labels))))
 
-(defun mindmapper--clean-label (label)
+(defun emacs-hmm--clean-label (label)
   "Return LABEL trimmed, with tabs and newlines folded into spaces."
   (string-trim (replace-regexp-in-string "[\t\n\r]+" " " (or label ""))))
 
 
-(defun mindmapper--insert-child-node (label)
+(defun emacs-hmm--insert-child-node (label)
   "Insert LABEL as the last child of the node at point and save.
 Return the new node's label path."
-  (mindmapper-view--ensure-source-current)
-  (let* ((parent-labels (mindmapper--path-labels
-                         (mindmapper--path-at-point)))
-         (source (mindmapper--live-source)))
+  (emacs-hmm-view--ensure-source-current)
+  (let* ((parent-labels (emacs-hmm--path-labels
+                         (emacs-hmm--path-at-point)))
+         (source (emacs-hmm--live-source)))
     (unless source
       (user-error "Source buffer is gone"))
     (with-current-buffer source (save-excursion
       (when (buffer-modified-p)
         (user-error "Source buffer has unsaved changes; save it first"))
-      (mindmapper--sync-source-buffer source)
+      (emacs-hmm--sync-source-buffer source)
       (cond
-       ((mindmapper--org-source-p)
-        (mindmapper--org-insert-child-at-buffer parent-labels label))
-       ((mindmapper--markdown-source-p)
-        (mindmapper--markdown-insert-child-at-buffer parent-labels label))
+       ((emacs-hmm--org-source-p)
+        (emacs-hmm--org-insert-child-at-buffer parent-labels label))
+       ((emacs-hmm--markdown-source-p)
+        (emacs-hmm--markdown-insert-child-at-buffer parent-labels label))
        (t (user-error "Unsupported map format")))
-      (mindmapper--save-source-buffer source)))
+      (emacs-hmm--save-source-buffer source)))
     (append parent-labels (list label))))
 
-(defun mindmapper--insert-sibling-node (label)
+(defun emacs-hmm--insert-sibling-node (label)
   "Insert LABEL as the next sibling of the node at point and save.
 Return the new node's label path."
-  (mindmapper-view--ensure-source-current)
-  (unless (mindmapper--path-at-point)
+  (emacs-hmm-view--ensure-source-current)
+  (unless (emacs-hmm--path-at-point)
     (user-error "Point is not on a node"))
-  (let* ((labels (mindmapper--path-labels
-                  (mindmapper--path-at-point)))
-         (source (mindmapper--live-source)))
+  (let* ((labels (emacs-hmm--path-labels
+                  (emacs-hmm--path-at-point)))
+         (source (emacs-hmm--live-source)))
     (when (= (length labels) 1)
       (user-error "Cannot add a sibling to the root node"))
     (unless source
@@ -1919,34 +1919,34 @@ Return the new node's label path."
     (with-current-buffer source (save-excursion
       (when (buffer-modified-p)
         (user-error "Source buffer has unsaved changes; save it first"))
-      (mindmapper--sync-source-buffer source)
+      (emacs-hmm--sync-source-buffer source)
       (cond
-       ((mindmapper--org-source-p)
-        (mindmapper--org-insert-sibling-at-buffer labels label))
-       ((mindmapper--markdown-source-p)
-        (mindmapper--markdown-insert-sibling-at-buffer labels label))
+       ((emacs-hmm--org-source-p)
+        (emacs-hmm--org-insert-sibling-at-buffer labels label))
+       ((emacs-hmm--markdown-source-p)
+        (emacs-hmm--markdown-insert-sibling-at-buffer labels label))
        (t (user-error "Unsupported map format")))
-      (mindmapper--save-source-buffer source)))
+      (emacs-hmm--save-source-buffer source)))
     (append (butlast labels) (list label))))
 
-(defun mindmapper--count-tree (nodes)
+(defun emacs-hmm--count-tree (nodes)
   "Return the number of nodes in NODES."
   (cl-loop for (_label . children) in nodes
-           sum (1+ (mindmapper--count-tree children))))
+           sum (1+ (emacs-hmm--count-tree children))))
 
-(defun mindmapper--org-insert-tree-headings (nodes level)
+(defun emacs-hmm--org-insert-tree-headings (nodes level)
   "Insert NODES as Org headings at LEVEL in the current buffer."
   (dolist (node nodes)
-    (let ((id (mindmapper--new-uuid)))
-      (insert (mindmapper--org-format-heading (car node) level id))
-      (mindmapper--org-insert-tree-headings (cdr node) (1+ level)))))
+    (let ((id (emacs-hmm--new-uuid)))
+      (insert (emacs-hmm--org-format-heading (car node) level id))
+      (emacs-hmm--org-insert-tree-headings (cdr node) (1+ level)))))
 
-(defun mindmapper--explanation-label-p (label)
+(defun emacs-hmm--explanation-label-p (label)
   "Return non-nil when LABEL starts with \"Explanation:\" or \"Detail:\"."
   (or (string-prefix-p "Explanation:" label)
       (string-prefix-p "Detail:" label)))
 
-(defun mindmapper--explanation-text (label)
+(defun emacs-hmm--explanation-text (label)
   "Return LABEL without its \"Explanation:\" or \"Detail:\" prefix."
   (cond
    ((string-prefix-p "Explanation:" label)
@@ -1955,25 +1955,25 @@ Return the new node's label path."
     (string-trim (substring label (length "Detail:"))))
    (t label)))
 
-(defun mindmapper--split-first-explanation (children)
+(defun emacs-hmm--split-first-explanation (children)
   "Split the first explanation leaf off CHILDREN.
 Return (TEXT . REST).  TEXT is nil when the first child is not a leaf."
   (let ((first (car children)))
     (if (and first
              (null (cdr first))
-             (mindmapper--explanation-label-p (car first)))
-        (cons (mindmapper--explanation-text (car first))
+             (emacs-hmm--explanation-label-p (car first)))
+        (cons (emacs-hmm--explanation-text (car first))
               (cdr children))
       (cons nil children))))
 
-(defun mindmapper--extract-explanation-details (nodes)
+(defun emacs-hmm--extract-explanation-details (nodes)
   "Extract first-child explanation leaves from NODES.
 Return (CLEAN-NODES . DETAILS), where DETAILS is an alist of relative
 label paths to explanation text."
   (let (details)
     (cl-labels ((walk (node path)
                   (let* ((label (car node))
-                         (split (mindmapper--split-first-explanation
+                         (split (emacs-hmm--split-first-explanation
                                  (cdr node)))
                          (text (car split))
                          (children (cdr split)))
@@ -1987,13 +1987,13 @@ label paths to explanation text."
       (cons (mapcar (lambda (node) (walk node nil)) nodes)
             (nreverse details)))))
 
-(defun mindmapper--store-details (file entries)
+(defun emacs-hmm--store-details (file entries)
   "Store ENTRIES, an alist of label paths to text, in FILE."
   (when (and file entries)
     (dolist (entry entries)
-      (mindmapper--set-detail file (car entry) (cdr entry)))))
+      (emacs-hmm--set-detail file (car entry) (cdr entry)))))
 
-(defun mindmapper--insert-node-tree
+(defun emacs-hmm--insert-node-tree
     (parent-labels nodes &optional file parent-detail raw _view)
   "Insert NODES as children of the node named PARENT-LABELS.
 FILE is used when the current buffer has no view source.
@@ -2002,23 +2002,23 @@ child explanation leaves in NODES become details for their parents and
 are not inserted as nodes.  RAW means insert every node label as-is and
 do not extract explanation or detail nodes.  The source file is saved.
 Return the number of inserted nodes."
-  (mindmapper-view--ensure-source-current)
+  (emacs-hmm-view--ensure-source-current)
   (let* ((leading (and (not raw)
                        nodes
                        (null (cdr (car nodes)))
-                       (mindmapper--explanation-label-p (caar nodes))
-                       (mindmapper--explanation-text (caar nodes))))
+                       (emacs-hmm--explanation-label-p (caar nodes))
+                       (emacs-hmm--explanation-text (caar nodes))))
          (nodes (if leading (cdr nodes) nodes))
          (parent-detail (and (not raw) (or parent-detail leading)))
          (extracted (if raw
                         (cons nodes nil)
-                      (mindmapper--extract-explanation-details nodes)))
+                      (emacs-hmm--extract-explanation-details nodes)))
          (clean (car extracted))
          (entries (mapcar (lambda (entry)
                             (cons (append parent-labels (car entry))
                                   (cdr entry)))
                           (cdr extracted)))
-         (source (or (mindmapper--live-source)
+         (source (or (emacs-hmm--live-source)
                      (and file
                           (file-readable-p file)
                           (find-file-noselect file)))))
@@ -2032,52 +2032,52 @@ Return the number of inserted nodes."
       (with-current-buffer source (save-excursion
         (when (buffer-modified-p)
           (user-error "Source buffer has unsaved changes; save it first"))
-        (mindmapper--sync-source-buffer source)
+        (emacs-hmm--sync-source-buffer source)
         (cond
-         ((mindmapper--org-source-p)
-          (let* ((pos (mindmapper--org-goto-heading parent-labels))
-                 (level (mindmapper--org-heading-level-at pos))
-                 (end (mindmapper--org-subtree-end-at pos level)))
+         ((emacs-hmm--org-source-p)
+          (let* ((pos (emacs-hmm--org-goto-heading parent-labels))
+                 (level (emacs-hmm--org-heading-level-at pos))
+                 (end (emacs-hmm--org-subtree-end-at pos level)))
             (goto-char end)
             (unless (bolp)
               (insert "\n"))
-            (mindmapper--org-insert-tree-headings clean (1+ level))))
-         ((mindmapper--markdown-source-p)
-          (let* ((pos (mindmapper--markdown-goto-heading parent-labels))
-                 (level (mindmapper--markdown-heading-level-at pos))
-                 (end (mindmapper--markdown-subtree-end-at pos level)))
+            (emacs-hmm--org-insert-tree-headings clean (1+ level))))
+         ((emacs-hmm--markdown-source-p)
+          (let* ((pos (emacs-hmm--markdown-goto-heading parent-labels))
+                 (level (emacs-hmm--markdown-heading-level-at pos))
+                 (end (emacs-hmm--markdown-subtree-end-at pos level)))
             (goto-char end)
             (unless (bolp)
               (insert "\n"))
-            (mindmapper--markdown-insert-tree-headings clean (1+ level))))
+            (emacs-hmm--markdown-insert-tree-headings clean (1+ level))))
          (t (user-error "Unsupported map format")))
-        (mindmapper--save-source-buffer source))))
-    (mindmapper--store-details
+        (emacs-hmm--save-source-buffer source))))
+    (emacs-hmm--store-details
      (or (and source (buffer-file-name source)) file)
      entries)
-    (mindmapper--jump-cache-note-change)
-    (mindmapper--count-tree clean)))
+    (emacs-hmm--jump-cache-note-change)
+    (emacs-hmm--count-tree clean)))
 
-(defun mindmapper--rename-node (label)
+(defun emacs-hmm--rename-node (label)
   "Rename the node at point to LABEL and save the source file.
 Return the node's new label path."
-  (mindmapper-view--ensure-source-current)
-  (let* ((labels (mindmapper--path-labels (mindmapper--path-at-point)))
-         (source (mindmapper--live-source)))
+  (emacs-hmm-view--ensure-source-current)
+  (let* ((labels (emacs-hmm--path-labels (emacs-hmm--path-at-point)))
+         (source (emacs-hmm--live-source)))
     (unless source
       (user-error "Source buffer is gone"))
     (with-current-buffer source (save-excursion
       (when (buffer-modified-p)
         (user-error "Source buffer has unsaved changes; save it first"))
-      (mindmapper--sync-source-buffer source)
+      (emacs-hmm--sync-source-buffer source)
       (cond
-       ((mindmapper--org-source-p)
+       ((emacs-hmm--org-source-p)
         (save-excursion
-          (let* ((pos (mindmapper--org-goto-heading labels))
-                 (level (mindmapper--org-heading-level-at pos))
+          (let* ((pos (emacs-hmm--org-goto-heading labels))
+                 (level (emacs-hmm--org-heading-level-at pos))
                  (line-end (line-end-position))
                  (line (buffer-substring-no-properties pos line-end))
-                 (parsed (mindmapper--org-split-heading line))
+                 (parsed (emacs-hmm--org-split-heading line))
                  (tags (nth 2 parsed))
                  (todo (nth 3 parsed))
                  (suffix (if tags
@@ -2090,92 +2090,92 @@ Return the node's new label path."
             (insert (concat (make-string level ?*) " "
                             (if todo (concat todo " ") "")
                             label suffix)))))
-       ((mindmapper--markdown-source-p)
+       ((emacs-hmm--markdown-source-p)
         (save-excursion
-          (let* ((pos (mindmapper--markdown-goto-heading labels))
-                 (level (mindmapper--markdown-heading-level-at pos))
+          (let* ((pos (emacs-hmm--markdown-goto-heading labels))
+                 (level (emacs-hmm--markdown-heading-level-at pos))
                  (line-end (line-end-position)))
             (goto-char pos)
             (delete-region pos line-end)
             (insert (concat (make-string level ?#) " " label)))))
        (t (user-error "Unsupported map format")))
-      (mindmapper--save-source-buffer source)))
+      (emacs-hmm--save-source-buffer source)))
     (let ((new (append (butlast labels) (list label))))
-      (mindmapper--remap-details labels new)
-      (mindmapper--remap-tags labels new)
-      (mindmapper--remap-links labels new)
-      (mindmapper--remap-bookmarks labels new)
-      (mindmapper--remap-todo labels new)
+      (emacs-hmm--remap-details labels new)
+      (emacs-hmm--remap-tags labels new)
+      (emacs-hmm--remap-links labels new)
+      (emacs-hmm--remap-bookmarks labels new)
+      (emacs-hmm--remap-todo labels new)
       new)))
 
 
-(defun mindmapper--collapse-branches (node path)
+(defun emacs-hmm--collapse-branches (node path)
   "Collapse every branch below NODE at PATH."
   (let ((index 0))
-    (dolist (child (mindmapper-node-children node))
-      (let ((child-path (mindmapper--child-path path index)))
-        (unless (mindmapper-node-leaf-p child)
-          (puthash child-path t mindmapper--collapsed)
-          (mindmapper--collapse-branches child child-path)))
+    (dolist (child (emacs-hmm-node-children node))
+      (let ((child-path (emacs-hmm--child-path path index)))
+        (unless (emacs-hmm-node-leaf-p child)
+          (puthash child-path t emacs-hmm--collapsed)
+          (emacs-hmm--collapse-branches child child-path)))
       (setq index (1+ index)))))
 
-(defun mindmapper--focus-path (path)
+(defun emacs-hmm--focus-path (path)
   "Fold everything except PATH and its immediate children.
 Every branch in the map is collapsed; the ancestors of PATH and PATH
 itself are then opened, so only PATH's direct children show.  PATH's
 children keep their own branches folded."
-  (clrhash mindmapper--collapsed)
-  (mindmapper--collapse-branches mindmapper--tree mindmapper--root-path)
-  (let ((current mindmapper--root-path))
-    (remhash current mindmapper--collapsed)
+  (clrhash emacs-hmm--collapsed)
+  (emacs-hmm--collapse-branches emacs-hmm--tree emacs-hmm--root-path)
+  (let ((current emacs-hmm--root-path))
+    (remhash current emacs-hmm--collapsed)
     (dolist (index (cdr path))
       (setq current (append current (list index)))
-      (remhash current mindmapper--collapsed))))
+      (remhash current emacs-hmm--collapsed))))
 
-(defun mindmapper--path-for-labels (labels)
+(defun emacs-hmm--path-for-labels (labels)
   "Return the node path for LABELS, a list of labels from the root down."
-  (let ((node mindmapper--tree)
-        (path mindmapper--root-path))
+  (let ((node emacs-hmm--tree)
+        (path emacs-hmm--root-path))
     (dolist (label (cdr labels) path)
-      (let ((index (cl-position label (mindmapper-node-children node)
+      (let ((index (cl-position label (emacs-hmm-node-children node)
                                 :test #'string=
-                                :key #'mindmapper-node-label)))
+                                :key #'emacs-hmm-node-label)))
         (unless index
           (user-error "Cannot find node %S" label))
-        (setq node (nth index (mindmapper-node-children node))
+        (setq node (nth index (emacs-hmm-node-children node))
               path (append path (list index)))))))
 
 
-(defun mindmapper--breadcrumb-reverse (path)
+(defun emacs-hmm--breadcrumb-reverse (path)
   "Return PATH as labels from the node up to the root, joined by \" ‹ \".
 This is the order used by jump completions: the target node comes first,
 then its ancestors."
   (if (null path)
       "—"
     (condition-case nil
-        (mapconcat #'identity (reverse (mindmapper--path-labels path)) " ‹ ")
+        (mapconcat #'identity (reverse (emacs-hmm--path-labels path)) " ‹ ")
       (error "—"))))
 
-(defun mindmapper--node-alist (&optional reverse)
+(defun emacs-hmm--node-alist (&optional reverse)
   "Return an alist of (FULL-PATH . PATH-VECTOR) for every node.
 FULL-PATH joins the labels from the root with \"›\".  With REVERSE,
 it joins them from the node up to the root with \" ‹ \" instead."
   (let ((entries nil))
     (cl-labels ((walk (node path)
                   (push (cons (if reverse
-                                  (mindmapper--breadcrumb-reverse path)
-                                (mindmapper--breadcrumb path))
+                                  (emacs-hmm--breadcrumb-reverse path)
+                                (emacs-hmm--breadcrumb path))
                               (vconcat path))
                         entries)
                   (let ((index 0))
-                    (dolist (child (mindmapper-node-children node))
-                      (walk child (mindmapper--child-path path index))
+                    (dolist (child (emacs-hmm-node-children node))
+                      (walk child (emacs-hmm--child-path path index))
                       (setq index (1+ index))))))
-      (walk mindmapper--tree mindmapper--root-path))
+      (walk emacs-hmm--tree emacs-hmm--root-path))
     (nreverse entries)))
 
 
-(defun mindmapper--jump-tag-filter (input)
+(defun emacs-hmm--jump-tag-filter (input)
   "Return the comma-separated tag names in INPUT when it starts with `t:'.
 A bare `t:' returns nil, which means every tagged node."
   (when (string-prefix-p "t:" input)
@@ -2183,20 +2183,20 @@ A bare `t:' returns nil, which means every tagged node."
           (mapcar (lambda (tag) (string-trim tag))
                   (split-string (substring input 2) "," t)))))
 
-(defun mindmapper--jump-candidate-tags (entry)
+(defun emacs-hmm--jump-candidate-tags (entry)
   "Return the tag list for completion ENTRY, or nil."
-  (and mindmapper--tags mindmapper--tree
-       (gethash (mindmapper--path-labels (append (cdr entry) nil))
-                mindmapper--tags)))
+  (and emacs-hmm--tags emacs-hmm--tree
+       (gethash (emacs-hmm--path-labels (append (cdr entry) nil))
+                emacs-hmm--tags)))
 
-(defun mindmapper--jump-tag-map (candidates)
+(defun emacs-hmm--jump-tag-map (candidates)
   "Return a hash table mapping completion CANDIDATE to its tag list."
   (let ((table (make-hash-table :test 'equal)))
     (dolist (entry candidates)
-      (puthash (car entry) (mindmapper--jump-candidate-tags entry) table))
+      (puthash (car entry) (emacs-hmm--jump-candidate-tags entry) table))
     table))
 
-(defun mindmapper--jump-candidate-matches-p (entry tags tag-map)
+(defun emacs-hmm--jump-candidate-matches-p (entry tags tag-map)
   "Return non-nil when ENTRY carries every tag in TAGS.
 TAG-MAP maps candidate breadcrumbs to tag lists.  With no TAGS, any
 tagged node matches."
@@ -2204,7 +2204,7 @@ tagged node matches."
     (and node-tags
          (cl-every (lambda (tag) (member tag node-tags)) tags))))
 
-(defun mindmapper--jump-annotation (tag-map)
+(defun emacs-hmm--jump-annotation (tag-map)
   "Return an annotation function over TAG-MAP."
   (lambda (candidate)
     (cond
@@ -2213,7 +2213,7 @@ tagged node matches."
      ((when-let* ((tags (gethash candidate tag-map)))
         (concat "  " (mapconcat (lambda (tag) (concat "#" tag)) tags " ")))))))
 
-(defun mindmapper--jump-tag-candidates (string all-tags)
+(defun emacs-hmm--jump-tag-candidates (string all-tags)
   "Return tag completion candidates for the filter in STRING.
 ALL-TAGS is the captured tag list.  Each candidate is the full filter
 with the chosen tag and a trailing comma appended, so the next
@@ -2238,7 +2238,7 @@ completion round can offer another tag."
      ;; filter, so the caller recognizes it as "done".
      (list (propertize string 'display "Done")))))
 
-(defun mindmapper--jump-collection (candidates tag-map all-tags node-phase)
+(defun emacs-hmm--jump-collection (candidates tag-map all-tags node-phase)
   "Return a completion collection over CANDIDATES.
 TAG-MAP maps candidate breadcrumbs to tag lists and ALL-TAGS is the
 captured tag list.  While NODE-PHASE is nil, an input starting with
@@ -2247,19 +2247,19 @@ filters nodes carrying all listed tags, in any order."
   (lambda (string pred action)
     (cond
      ((eq action 'metadata)
-      '(metadata (category . mindmapper-node)))
+      '(metadata (category . emacs-hmm-node)))
      ((and (not node-phase) (string-prefix-p "t:" string))
-      (let ((names (mindmapper--jump-tag-candidates string all-tags)))
+      (let ((names (emacs-hmm--jump-tag-candidates string all-tags)))
         (cond
          ((null action) string)
          ((eq action t) names)
          ((eq action 'lambda) (and (member string names) t))
          (t names))))
      ((string-prefix-p "t:" string)
-      (let* ((tags (mindmapper--jump-tag-filter string))
+      (let* ((tags (emacs-hmm--jump-tag-filter string))
              (matching (cl-remove-if-not
                         (lambda (entry)
-                          (mindmapper--jump-candidate-matches-p
+                          (emacs-hmm--jump-candidate-matches-p
                            entry tags tag-map))
                         candidates))
              (names (mapcar #'car matching)))
@@ -2274,155 +2274,155 @@ filters nodes carrying all listed tags, in any order."
      (t
       (complete-with-action action (mapcar #'car candidates) string pred)))))
 
-(defun mindmapper--expand-ancestors (path)
+(defun emacs-hmm--expand-ancestors (path)
   "Unfold every ancestor of PATH."
-  (let ((current mindmapper--root-path))
-    (remhash current mindmapper--collapsed)
+  (let ((current emacs-hmm--root-path))
+    (remhash current emacs-hmm--collapsed)
     (dolist (index (cdr path))
       (setq current (append current (list index)))
-      (remhash current mindmapper--collapsed))))
+      (remhash current emacs-hmm--collapsed))))
 
-(defun mindmapper--nav-record (path)
+(defun emacs-hmm--nav-record (path)
   "Record PATH as a navigation-history jump."
-  (unless mindmapper--nav-suppress
-    (let ((labels (ignore-errors (mindmapper--path-labels path))))
+  (unless emacs-hmm--nav-suppress
+    (let ((labels (ignore-errors (emacs-hmm--path-labels path))))
       (when labels
-        (let* ((index mindmapper--nav-index)
+        (let* ((index emacs-hmm--nav-index)
                (current (and (>= index 0)
-                             (nth index mindmapper--nav-history))))
+                             (nth index emacs-hmm--nav-history))))
           (unless (equal labels current)
             (when (and (>= index 0)
-                       (< index (1- (length mindmapper--nav-history))))
-              (setq mindmapper--nav-history
-                    (cl-subseq mindmapper--nav-history 0 (1+ index))))
-            (setq mindmapper--nav-history
-                  (append mindmapper--nav-history (list labels)))
-            (when (> (length mindmapper--nav-history) 50)
-              (setq mindmapper--nav-history
-                    (cl-subseq mindmapper--nav-history
-                               (- (length mindmapper--nav-history) 50))))
-            (setq mindmapper--nav-index
-                  (1- (length mindmapper--nav-history)))))))))
+                       (< index (1- (length emacs-hmm--nav-history))))
+              (setq emacs-hmm--nav-history
+                    (cl-subseq emacs-hmm--nav-history 0 (1+ index))))
+            (setq emacs-hmm--nav-history
+                  (append emacs-hmm--nav-history (list labels)))
+            (when (> (length emacs-hmm--nav-history) 50)
+              (setq emacs-hmm--nav-history
+                    (cl-subseq emacs-hmm--nav-history
+                               (- (length emacs-hmm--nav-history) 50))))
+            (setq emacs-hmm--nav-index
+                  (1- (length emacs-hmm--nav-history)))))))))
 
-(defun mindmapper--nav-note-current ()
+(defun emacs-hmm--nav-note-current ()
   "Record the node at point as the start of a jump."
-  (when-let* ((path (mindmapper--path-at-point)))
-    (mindmapper--nav-record path)))
+  (when-let* ((path (emacs-hmm--path-at-point)))
+    (emacs-hmm--nav-record path)))
 
 
-(defcustom mindmapper-jump-cache-chunk-size 4000
+(defcustom emacs-hmm-jump-cache-chunk-size 4000
   "Nodes processed per idle tick while building the jump index."
   :type 'natnum
-  :group 'mindmapper)
+  :group 'emacs-hmm)
 
-(defvar-local mindmapper--jump-cache nil
+(defvar-local emacs-hmm--jump-cache nil
   "Cached jump candidates: (BREADCRUMB . PATH-VECTOR) entries.")
-(defvar-local mindmapper--jump-cache-tag-map nil
+(defvar-local emacs-hmm--jump-cache-tag-map nil
   "Cached hash mapping jump breadcrumbs to their tag lists.")
-(defvar-local mindmapper--jump-cache-all-tags nil
+(defvar-local emacs-hmm--jump-cache-all-tags nil
   "Cached sorted list of every tag in the map.")
-(defvar-local mindmapper--jump-cache-timer nil
+(defvar-local emacs-hmm--jump-cache-timer nil
   "Idle timer driving the incremental jump-index build.")
-(defvar-local mindmapper--jump-build-stack nil)
-(defvar-local mindmapper--jump-build-entries nil)
-(defvar-local mindmapper--jump-build-tag-map nil)
-(defvar-local mindmapper--jump-build-all-tags nil)
-(defvar-local mindmapper--jump-build-tree nil)
+(defvar-local emacs-hmm--jump-build-stack nil)
+(defvar-local emacs-hmm--jump-build-entries nil)
+(defvar-local emacs-hmm--jump-build-tag-map nil)
+(defvar-local emacs-hmm--jump-build-all-tags nil)
+(defvar-local emacs-hmm--jump-build-tree nil)
 
-(defun mindmapper--jump-cache-cancel ()
+(defun emacs-hmm--jump-cache-cancel ()
   "Stop an in-progress jump-index build."
-  (when (timerp mindmapper--jump-cache-timer)
-    (cancel-timer mindmapper--jump-cache-timer))
-  (setq mindmapper--jump-cache-timer nil
-        mindmapper--jump-build-stack nil
-        mindmapper--jump-build-entries nil
-        mindmapper--jump-build-tag-map nil
-        mindmapper--jump-build-all-tags nil
-        mindmapper--jump-build-tree nil))
+  (when (timerp emacs-hmm--jump-cache-timer)
+    (cancel-timer emacs-hmm--jump-cache-timer))
+  (setq emacs-hmm--jump-cache-timer nil
+        emacs-hmm--jump-build-stack nil
+        emacs-hmm--jump-build-entries nil
+        emacs-hmm--jump-build-tag-map nil
+        emacs-hmm--jump-build-all-tags nil
+        emacs-hmm--jump-build-tree nil))
 
-(defun mindmapper--jump-cache-step (&optional budget)
+(defun emacs-hmm--jump-cache-step (&optional budget)
   "Process up to BUDGET nodes of the pending jump-index build."
-  (let ((budget (or budget mindmapper-jump-cache-chunk-size)))
-    (when (and mindmapper--jump-build-stack
-               (not (eq mindmapper--jump-build-tree mindmapper--tree)))
-      (mindmapper--jump-cache-schedule))
-    (while (and mindmapper--jump-build-stack (> budget 0))
-      (let* ((item (pop mindmapper--jump-build-stack))
+  (let ((budget (or budget emacs-hmm-jump-cache-chunk-size)))
+    (when (and emacs-hmm--jump-build-stack
+               (not (eq emacs-hmm--jump-build-tree emacs-hmm--tree)))
+      (emacs-hmm--jump-cache-schedule))
+    (while (and emacs-hmm--jump-build-stack (> budget 0))
+      (let* ((item (pop emacs-hmm--jump-build-stack))
              (node (car item))
              (path (cdr item))
-             (labels (mindmapper--path-labels path))
+             (labels (emacs-hmm--path-labels path))
              (crumb (mapconcat #'identity (reverse labels) " ‹ ")))
-        (push (cons crumb (vconcat path)) mindmapper--jump-build-entries)
-        (when mindmapper--tags
-          (let ((tags (gethash labels mindmapper--tags)))
+        (push (cons crumb (vconcat path)) emacs-hmm--jump-build-entries)
+        (when emacs-hmm--tags
+          (let ((tags (gethash labels emacs-hmm--tags)))
             (when tags
-              (puthash crumb tags mindmapper--jump-build-tag-map)
+              (puthash crumb tags emacs-hmm--jump-build-tag-map)
               (dolist (tag tags)
-                (puthash tag t mindmapper--jump-build-all-tags)))))
+                (puthash tag t emacs-hmm--jump-build-all-tags)))))
         (let ((pairs nil)
               (index 0))
-          (dolist (child (mindmapper-node-children node))
+          (dolist (child (emacs-hmm-node-children node))
             (push (cons child (append path (list index))) pairs)
             (setq index (1+ index)))
           (dolist (pair pairs)
-            (push pair mindmapper--jump-build-stack))))
+            (push pair emacs-hmm--jump-build-stack))))
       (setq budget (1- budget)))
-    (when (and mindmapper--jump-build-tree
-               (null mindmapper--jump-build-stack))
+    (when (and emacs-hmm--jump-build-tree
+               (null emacs-hmm--jump-build-stack))
       (let (tags)
         (maphash (lambda (tag _) (push tag tags))
-                 mindmapper--jump-build-all-tags)
-        (setq mindmapper--jump-cache
-              (nreverse mindmapper--jump-build-entries)
-              mindmapper--jump-cache-tag-map mindmapper--jump-build-tag-map
-              mindmapper--jump-cache-all-tags (sort tags #'string<)))
-      (mindmapper--jump-cache-cancel))))
+                 emacs-hmm--jump-build-all-tags)
+        (setq emacs-hmm--jump-cache
+              (nreverse emacs-hmm--jump-build-entries)
+              emacs-hmm--jump-cache-tag-map emacs-hmm--jump-build-tag-map
+              emacs-hmm--jump-cache-all-tags (sort tags #'string<)))
+      (emacs-hmm--jump-cache-cancel))))
 
-(defun mindmapper--jump-cache-schedule ()
+(defun emacs-hmm--jump-cache-schedule ()
   "Start building the jump index in small idle-timer slices."
-  (mindmapper--jump-cache-cancel)
-  (when mindmapper--tree
-    (setq mindmapper--jump-build-tree mindmapper--tree
-          mindmapper--jump-build-stack
-          (list (cons mindmapper--tree mindmapper--root-path))
-          mindmapper--jump-build-entries nil
-          mindmapper--jump-build-tag-map (make-hash-table :test 'equal)
-          mindmapper--jump-build-all-tags (make-hash-table :test 'equal))
+  (emacs-hmm--jump-cache-cancel)
+  (when emacs-hmm--tree
+    (setq emacs-hmm--jump-build-tree emacs-hmm--tree
+          emacs-hmm--jump-build-stack
+          (list (cons emacs-hmm--tree emacs-hmm--root-path))
+          emacs-hmm--jump-build-entries nil
+          emacs-hmm--jump-build-tag-map (make-hash-table :test 'equal)
+          emacs-hmm--jump-build-all-tags (make-hash-table :test 'equal))
     (let ((buffer (current-buffer)))
-      (setq mindmapper--jump-cache-timer
+      (setq emacs-hmm--jump-cache-timer
             (run-with-idle-timer
              0.05 t
              (lambda ()
                (when (buffer-live-p buffer)
                  (with-current-buffer buffer
-                   (mindmapper--jump-cache-step)))))))))
+                   (emacs-hmm--jump-cache-step)))))))))
 
-(defun mindmapper--jump-cache-invalidate ()
+(defun emacs-hmm--jump-cache-invalidate ()
   "Discard the jump cache and rebuild it in the background."
-  (mindmapper--jump-cache-cancel)
-  (setq mindmapper--jump-cache nil
-        mindmapper--jump-cache-tag-map nil
-        mindmapper--jump-cache-all-tags nil)
-  (mindmapper--jump-cache-schedule))
+  (emacs-hmm--jump-cache-cancel)
+  (setq emacs-hmm--jump-cache nil
+        emacs-hmm--jump-cache-tag-map nil
+        emacs-hmm--jump-cache-all-tags nil)
+  (emacs-hmm--jump-cache-schedule))
 
-(defun mindmapper--jump-cache-note-change ()
+(defun emacs-hmm--jump-cache-note-change ()
   "Invalidate the jump cache when this buffer has a map tree."
-  (when mindmapper--tree
-    (mindmapper--jump-cache-invalidate)))
+  (when emacs-hmm--tree
+    (emacs-hmm--jump-cache-invalidate)))
 
-(defun mindmapper--jump-cache-build-sync ()
+(defun emacs-hmm--jump-cache-build-sync ()
   "Build the jump cache synchronously and return it."
-  (mindmapper--jump-cache-schedule)
-  (mindmapper--jump-cache-step most-positive-fixnum)
-  mindmapper--jump-cache)
+  (emacs-hmm--jump-cache-schedule)
+  (emacs-hmm--jump-cache-step most-positive-fixnum)
+  emacs-hmm--jump-cache)
 
-(defun mindmapper--jump-index ()
+(defun emacs-hmm--jump-index ()
   "Return the jump candidates, building them synchronously if needed."
-  (or mindmapper--jump-cache
-      (mindmapper--jump-cache-build-sync)
-      (mindmapper--node-alist t)))
+  (or emacs-hmm--jump-cache
+      (emacs-hmm--jump-cache-build-sync)
+      (emacs-hmm--node-alist t)))
 
-(defun mindmapper--read-node-jump (&optional candidates allow-empty prompt)
+(defun emacs-hmm--read-node-jump (&optional candidates allow-empty prompt)
   "Prompt for a node with tag-aware completion and return its entry.
 CANDIDATES defaults to the cached whole-map node alist.  A `t:' input
 opens the tag table; `t:tag1,tag2' keeps nodes carrying all tags.  With
@@ -2431,10 +2431,10 @@ lets callers build multi-node selections.  The returned value is one
 (BREADCRUMB . PATH) entry from CANDIDATES.  PROMPT overrides the
 default completion prompt."
   (let* ((cached (null candidates))
-         (candidates (or candidates (mindmapper--jump-index)))
-         (tag-map (or (and cached mindmapper--jump-cache-tag-map)
-                      (mindmapper--jump-tag-map candidates)))
-         (all-tags (or (and cached mindmapper--jump-cache-all-tags)
+         (candidates (or candidates (emacs-hmm--jump-index)))
+         (tag-map (or (and cached emacs-hmm--jump-cache-tag-map)
+                      (emacs-hmm--jump-tag-map candidates)))
+         (all-tags (or (and cached emacs-hmm--jump-cache-all-tags)
                        (let (tags)
                          (maphash
                           (lambda (_crumb node-tags)
@@ -2447,13 +2447,13 @@ default completion prompt."
          (entry nil))
     (while (not entry)
       (let* ((completion-extra-properties
-              (list :annotation-function (mindmapper--jump-annotation tag-map)))
+              (list :annotation-function (emacs-hmm--jump-annotation tag-map)))
              (choice (completing-read
                       (or prompt
                           (if allow-empty
                               "Jump to node (t: tags; RET finishes): "
                             "Jump to node (t: tags): "))
-                      (mindmapper--jump-collection
+                      (emacs-hmm--jump-collection
                        candidates tag-map all-tags force-nodes)
                       nil nil input)))
         (cond
@@ -2486,7 +2486,7 @@ default completion prompt."
     (unless (eq entry 'done) entry)))
 
 
-(defun mindmapper--entries-to-tree (entries)
+(defun emacs-hmm--entries-to-tree (entries)
   "Build a node tree from (INDENT . LABEL) ENTRIES."
   (let ((stack nil)
         (roots nil))
@@ -2501,7 +2501,7 @@ default completion prompt."
           (push node roots))
         (push (cons indent node) stack)))))
 
-(defun mindmapper--markdown-to-tree (text)
+(defun emacs-hmm--markdown-to-tree (text)
   "Parse markdown TEXT into a list of mind map nodes.
 Headers become nodes according to their level; paragraphs, bullet lists
 and fenced code blocks become their descendants."
@@ -2576,59 +2576,59 @@ and fenced code blocks become their descendants."
       (flush-paragraph)
       (when in-code
         (flush-code))
-      (mindmapper--entries-to-tree (nreverse entries)))))
+      (emacs-hmm--entries-to-tree (nreverse entries)))))
 
-(defun mindmapper--source-subtree-end ()
+(defun emacs-hmm--source-subtree-end ()
   "Return the position where the source subtree at point ends."
   (cond
-   ((and (mindmapper--org-source-p)
+   ((and (emacs-hmm--org-source-p)
          (looking-at-p "^\\*+[ \t]"))
-    (mindmapper--org-subtree-end-at
+    (emacs-hmm--org-subtree-end-at
      (line-beginning-position)
-     (mindmapper--org-heading-level-at (line-beginning-position))))
-   ((and (mindmapper--markdown-source-p)
-         (mindmapper--markdown-split-heading
+     (emacs-hmm--org-heading-level-at (line-beginning-position))))
+   ((and (emacs-hmm--markdown-source-p)
+         (emacs-hmm--markdown-split-heading
           (buffer-substring-no-properties
            (line-beginning-position) (line-end-position))))
-    (mindmapper--markdown-subtree-end-at
+    (emacs-hmm--markdown-subtree-end-at
      (line-beginning-position)
-     (mindmapper--markdown-heading-level-at (line-beginning-position))))
+     (emacs-hmm--markdown-heading-level-at (line-beginning-position))))
    (t (user-error "Unsupported map format"))))
 
-(defun mindmapper--source-goto-node (labels)
+(defun emacs-hmm--source-goto-node (labels)
   "Move point to the source line for LABELS, from the root down."
   (cond
-   ((mindmapper--org-source-p)
-    (mindmapper--org-goto-heading labels))
-   ((mindmapper--markdown-source-p)
-    (mindmapper--markdown-goto-heading labels))
+   ((emacs-hmm--org-source-p)
+    (emacs-hmm--org-goto-heading labels))
+   ((emacs-hmm--markdown-source-p)
+    (emacs-hmm--markdown-goto-heading labels))
    (t (user-error "Unsupported map format"))))
 
 
-(defun mindmapper--all-tags ()
+(defun emacs-hmm--all-tags ()
   "Return all tags used in the current map, sorted."
   (let (tags)
-    (when mindmapper--tags
+    (when emacs-hmm--tags
       (maphash (lambda (_labels values)
                  (dolist (tag values)
                    (cl-pushnew tag tags :test #'equal)))
-               mindmapper--tags))
+               emacs-hmm--tags))
     (sort tags #'string<)))
 
 
-(defun mindmapper-tag-node (tag &optional remove-all)
+(defun emacs-hmm-tag-node (tag &optional remove-all)
   "Add TAG to the node at point.
 With a prefix argument, TAG is a list of tags to remove.  With two
 prefix arguments, remove every tag from the node."
   (interactive
-   (let* ((path (mindmapper--path-at-point))
-          (labels (and path (mindmapper--path-labels path)))
+   (let* ((path (emacs-hmm--path-at-point))
+          (labels (and path (emacs-hmm--path-labels path)))
           (current (and path
-                        (if (mindmapper-view--labels-ambiguous-p path)
-                            (mindmapper-node-tags
-                             (mindmapper--node-at path))
-                          (and labels mindmapper--tags
-                               (gethash labels mindmapper--tags))))))
+                        (if (emacs-hmm-view--labels-ambiguous-p path)
+                            (emacs-hmm-node-tags
+                             (emacs-hmm--node-at path))
+                          (and labels emacs-hmm--tags
+                               (gethash labels emacs-hmm--tags))))))
      (unless path
        (user-error "Point is not on a node"))
      (cond
@@ -2643,25 +2643,25 @@ prefix arguments, remove every tag from the node."
               "Remove tags (comma-separated): " current nil t)
              nil))
       (t
-       (list (completing-read "Tag: " (mindmapper--all-tags)) nil)))))
-  (let ((path (mindmapper--path-at-point)))
+       (list (completing-read "Tag: " (emacs-hmm--all-tags)) nil)))))
+  (let ((path (emacs-hmm--path-at-point)))
     (unless path
       (user-error "Point is not on a node"))
-    (let* ((labels (mindmapper--path-labels path))
-           (ambiguous (mindmapper-view--labels-ambiguous-p path))
+    (let* ((labels (emacs-hmm--path-labels path))
+           (ambiguous (emacs-hmm-view--labels-ambiguous-p path))
            (current (if ambiguous
-                        (mindmapper-node-tags (mindmapper--node-at path))
-                      (and mindmapper--tags
-                           (gethash labels mindmapper--tags)))))
+                        (emacs-hmm-node-tags (emacs-hmm--node-at path))
+                      (and emacs-hmm--tags
+                           (gethash labels emacs-hmm--tags)))))
       (cond
        (remove-all
         (unless current
           (user-error "This node has no tags"))
-        (remhash labels mindmapper--tags)
-        (setf (mindmapper-node-tags (mindmapper--node-at path)) nil)
-        (when mindmapper--file
-          (mindmapper--replace-tags mindmapper--file labels nil))
-        (mindmapper--refresh-view path)
+        (remhash labels emacs-hmm--tags)
+        (setf (emacs-hmm-node-tags (emacs-hmm--node-at path)) nil)
+        (when emacs-hmm--file
+          (emacs-hmm--replace-tags emacs-hmm--file labels nil))
+        (emacs-hmm--refresh-view path)
         (message "Removed all tags"))
        ((listp tag)
         (let ((wanted (delete-dups
@@ -2681,13 +2681,13 @@ prefix arguments, remove every tag from the node."
           (if (equal remaining current)
               (message "No matching tags")
             (if remaining
-                (puthash labels remaining mindmapper--tags)
-              (remhash labels mindmapper--tags))
-            (setf (mindmapper-node-tags (mindmapper--node-at path))
+                (puthash labels remaining emacs-hmm--tags)
+              (remhash labels emacs-hmm--tags))
+            (setf (emacs-hmm-node-tags (emacs-hmm--node-at path))
                   remaining)
-            (when mindmapper--file
-              (mindmapper--replace-tags mindmapper--file labels remaining))
-            (mindmapper--refresh-view path)
+            (when emacs-hmm--file
+              (emacs-hmm--replace-tags emacs-hmm--file labels remaining))
+            (emacs-hmm--refresh-view path)
             (message "Removed %s"
                      (mapconcat (lambda (value) (concat "#" value))
                                 wanted " ")))))
@@ -2697,118 +2697,118 @@ prefix arguments, remove every tag from the node."
           (user-error "A tag needs a name"))
         (if (member tag current)
             (message "Already tagged #%s" tag)
-          (unless mindmapper--tags
-            (setq-local mindmapper--tags (make-hash-table :test 'equal)))
-          (puthash labels (append current (list tag)) mindmapper--tags)
-          (setf (mindmapper-node-tags (mindmapper--node-at path))
+          (unless emacs-hmm--tags
+            (setq-local emacs-hmm--tags (make-hash-table :test 'equal)))
+          (puthash labels (append current (list tag)) emacs-hmm--tags)
+          (setf (emacs-hmm-node-tags (emacs-hmm--node-at path))
                 (append current (list tag)))
-          (mindmapper--add-tag mindmapper--file labels tag)
-          (mindmapper--refresh-view path)
+          (emacs-hmm--add-tag emacs-hmm--file labels tag)
+          (emacs-hmm--refresh-view path)
           (message "Tagged #%s" tag)))))))
 
 
-(defun mindmapper--read-bookmarks (file)
+(defun emacs-hmm--read-bookmarks (file)
   "Return a hash table of bookmarked label paths for FILE."
-  (if (and file (mindmapper--structured-file-p file))
-      (plist-get (mindmapper--org-tree-annotations file) :bookmarks)
+  (if (and file (emacs-hmm--structured-file-p file))
+      (plist-get (emacs-hmm--org-tree-annotations file) :bookmarks)
     (make-hash-table :test 'equal)))
 
-(defconst mindmapper--bookmark-path-property 'mindmapper-bookmark-path
+(defconst emacs-hmm--bookmark-path-property 'emacs-hmm-bookmark-path
   "Text property storing a bookmark's structural node path.")
 
-(defun mindmapper--bookmark-labels-path (labels)
+(defun emacs-hmm--bookmark-labels-path (labels)
   "Return the structural node path stored on bookmark LABELS, if any."
   (catch 'found
     (dolist (label labels)
       (when (and (stringp label) (> (length label) 0))
         (let ((path (get-text-property
-                     0 mindmapper--bookmark-path-property label)))
+                     0 emacs-hmm--bookmark-path-property label)))
           (when path
             (throw 'found path)))))
     nil))
 
-(defun mindmapper--bookmark-labels-with-path (labels path)
+(defun emacs-hmm--bookmark-labels-with-path (labels path)
   "Return a copy of LABELS annotated with structural PATH."
   (let ((copy (mapcar #'copy-sequence labels)))
     (when path
       (dolist (label copy)
         (when (> (length label) 0)
           (put-text-property 0 (length label)
-                             mindmapper--bookmark-path-property path
+                             emacs-hmm--bookmark-path-property path
                              label))))
     copy))
 
-(defun mindmapper--bookmark-path (labels &optional value)
+(defun emacs-hmm--bookmark-path (labels &optional value)
   "Return the structural path for bookmark LABELS and VALUE.
 VALUE may be a stored path list or `t'.  Fall back to resolving LABELS
 by label when no valid structural path is stored."
   (let ((stored (if (consp value)
                     value
-                  (mindmapper--bookmark-labels-path labels))))
+                  (emacs-hmm--bookmark-labels-path labels))))
     (if (and stored
-             (ignore-errors (mindmapper--node-at stored) t)
-             (equal (mindmapper--path-labels stored) labels))
+             (ignore-errors (emacs-hmm--node-at stored) t)
+             (equal (emacs-hmm--path-labels stored) labels))
         stored
-      (ignore-errors (mindmapper--path-for-labels labels)))))
+      (ignore-errors (emacs-hmm--path-for-labels labels)))))
 
-(defun mindmapper--add-bookmark (file labels)
+(defun emacs-hmm--add-bookmark (file labels)
   "Add LABELS to FILE's bookmarks."
   (when file
     (cond
-     ((mindmapper--org-file-p file)
-      (mindmapper--org-write-bookmark file labels t))
-     ((mindmapper--markdown-file-p file)
-      (mindmapper--markdown-write-bookmark file labels t)))))
+     ((emacs-hmm--org-file-p file)
+      (emacs-hmm--org-write-bookmark file labels t))
+     ((emacs-hmm--markdown-file-p file)
+      (emacs-hmm--markdown-write-bookmark file labels t)))))
 
-(defun mindmapper--remove-bookmark (file labels)
+(defun emacs-hmm--remove-bookmark (file labels)
   "Remove LABELS from FILE's bookmarks."
   (when file
     (cond
-     ((mindmapper--org-file-p file)
-      (mindmapper--org-write-bookmark file labels nil))
-     ((mindmapper--markdown-file-p file)
-      (mindmapper--markdown-write-bookmark file labels nil)))))
+     ((emacs-hmm--org-file-p file)
+      (emacs-hmm--org-write-bookmark file labels nil))
+     ((emacs-hmm--markdown-file-p file)
+      (emacs-hmm--markdown-write-bookmark file labels nil)))))
 
-(defun mindmapper--remap-bookmarks (old new)
+(defun emacs-hmm--remap-bookmarks (old new)
   "Move bookmark entries under label prefix OLD to NEW."
-  (when mindmapper--bookmarks
+  (when emacs-hmm--bookmarks
     (let ((entries nil))
       (maphash (lambda (labels _value)
-                 (when (mindmapper--path-prefix-p old labels)
+                 (when (emacs-hmm--path-prefix-p old labels)
                    (push labels entries)))
-               mindmapper--bookmarks)
+               emacs-hmm--bookmarks)
       (dolist (labels entries)
-        (let* ((path (mindmapper--bookmark-labels-path labels))
-               (moved (mindmapper--bookmark-labels-with-path
+        (let* ((path (emacs-hmm--bookmark-labels-path labels))
+               (moved (emacs-hmm--bookmark-labels-with-path
                        (append new (nthcdr (length old) labels))
                        path)))
-          (remhash labels mindmapper--bookmarks)
-          (puthash moved (or path t) mindmapper--bookmarks))))))
+          (remhash labels emacs-hmm--bookmarks)
+          (puthash moved (or path t) emacs-hmm--bookmarks))))))
 
-(defun mindmapper--remove-bookmarks (prefix)
+(defun emacs-hmm--remove-bookmarks (prefix)
   "Remove bookmark entries under label prefix PREFIX."
-  (when mindmapper--bookmarks
+  (when emacs-hmm--bookmarks
     (let ((keys nil))
       (maphash (lambda (labels _value)
-                 (when (mindmapper--path-prefix-p prefix labels)
+                 (when (emacs-hmm--path-prefix-p prefix labels)
                    (push labels keys)))
-               mindmapper--bookmarks)
+               emacs-hmm--bookmarks)
       (dolist (labels keys)
-        (remhash labels mindmapper--bookmarks)))))
+        (remhash labels emacs-hmm--bookmarks)))))
 
-(defun mindmapper--org-set-todo-at (line-start level state)
+(defun emacs-hmm--org-set-todo-at (line-start level state)
   "Set heading LINE-START at LEVEL to TODO STATE, or clear when nil."
   (let* ((line-end (save-excursion
                      (goto-char line-start)
                      (line-end-position)))
          (line (buffer-substring-no-properties line-start line-end))
-         (parsed (mindmapper--org-split-heading line))
+         (parsed (emacs-hmm--org-split-heading line))
          (title (nth 1 parsed))
          (tags (nth 2 parsed))
          (tag-suffix
           (if tags
               (concat " :"
-                      (mapconcat #'mindmapper--org-tag-name tags ":")
+                      (mapconcat #'emacs-hmm--org-tag-name tags ":")
                       ":")
             "")))
     (goto-char line-start)
@@ -2817,117 +2817,117 @@ by label when no valid structural path is stored."
                     (if state (concat state " ") "")
                     title tag-suffix))))
 
-(defun mindmapper--set-todo (file labels state)
+(defun emacs-hmm--set-todo (file labels state)
   "Persist TODO STATE for LABELS in FILE; nil removes the state."
-  (mindmapper--jump-cache-note-change)
+  (emacs-hmm--jump-cache-note-change)
   (when file
     (cond
-     ((mindmapper--org-file-p file)
-      (mindmapper--org-edit-source
+     ((emacs-hmm--org-file-p file)
+      (emacs-hmm--org-edit-source
        file
        (lambda ()
          (save-excursion
-           (let* ((pos (mindmapper--org-goto-heading labels))
-                  (level (mindmapper--org-heading-level-at pos)))
-             (mindmapper--org-set-todo-at pos level state))))))
-     ((mindmapper--markdown-file-p file)
-      (mindmapper--markdown-edit-source
+           (let* ((pos (emacs-hmm--org-goto-heading labels))
+                  (level (emacs-hmm--org-heading-level-at pos)))
+             (emacs-hmm--org-set-todo-at pos level state))))))
+     ((emacs-hmm--markdown-file-p file)
+      (emacs-hmm--markdown-edit-source
        file
        (lambda ()
          (save-excursion
-           (let ((pos (mindmapper--markdown-goto-heading labels)))
-             (mindmapper--markdown-set-property-at pos "TODO" state)))))))))
+           (let ((pos (emacs-hmm--markdown-goto-heading labels)))
+             (emacs-hmm--markdown-set-property-at pos "TODO" state)))))))))
 
-(defun mindmapper--remap-todo (old new)
+(defun emacs-hmm--remap-todo (old new)
   "Move TODO entries under label prefix OLD to NEW."
-  (when mindmapper--todo
+  (when emacs-hmm--todo
     (let ((entries nil))
       (maphash (lambda (labels state)
-                 (when (mindmapper--path-prefix-p old labels)
+                 (when (emacs-hmm--path-prefix-p old labels)
                    (push (cons labels state) entries)))
-               mindmapper--todo)
+               emacs-hmm--todo)
       (dolist (entry entries)
         (let ((moved (append new (nthcdr (length old) (car entry)))))
-          (remhash (car entry) mindmapper--todo)
-          (puthash moved (cdr entry) mindmapper--todo))))))
+          (remhash (car entry) emacs-hmm--todo)
+          (puthash moved (cdr entry) emacs-hmm--todo))))))
 
-(defun mindmapper--remove-todo (prefix)
+(defun emacs-hmm--remove-todo (prefix)
   "Remove TODO entries under label prefix PREFIX."
-  (when mindmapper--todo
+  (when emacs-hmm--todo
     (let ((keys nil))
       (maphash (lambda (labels _state)
-                 (when (mindmapper--path-prefix-p prefix labels)
+                 (when (emacs-hmm--path-prefix-p prefix labels)
                    (push labels keys)))
-               mindmapper--todo)
+               emacs-hmm--todo)
       (dolist (labels keys)
-        (remhash labels mindmapper--todo)))))
+        (remhash labels emacs-hmm--todo)))))
 
-(defun mindmapper--bookmarked-candidates (&optional scope reverse)
+(defun emacs-hmm--bookmarked-candidates (&optional scope reverse)
   "Return completion candidates for bookmarked nodes.
 When SCOPE is non-nil, include only bookmarks inside its subtree.
 With REVERSE, order each candidate from the node up to the root."
   (let (entries)
-    (when mindmapper--bookmarks
+    (when emacs-hmm--bookmarks
       (maphash (lambda (labels value)
-                 (let ((path (mindmapper--bookmark-path labels value)))
+                 (let ((path (emacs-hmm--bookmark-path labels value)))
                    (when (and path
                               (or (null scope)
-                                  (mindmapper--path-prefix-p scope path)))
+                                  (emacs-hmm--path-prefix-p scope path)))
                      (push (cons (if reverse
-                                     (mindmapper--breadcrumb-reverse path)
-                                   (mindmapper--breadcrumb path))
+                                     (emacs-hmm--breadcrumb-reverse path)
+                                   (emacs-hmm--breadcrumb path))
                                  (vconcat path))
                            entries))))
-               mindmapper--bookmarks))
+               emacs-hmm--bookmarks))
     (sort entries (lambda (a b) (string< (car a) (car b))))))
 
 
-(defun mindmapper--live-source ()
+(defun emacs-hmm--live-source ()
   "Return the source buffer for the current map, or nil."
   (cond
-   ((buffer-live-p mindmapper--source) mindmapper--source)
-   ((and mindmapper--file (file-readable-p mindmapper--file))
-    (find-file-noselect mindmapper--file))
+   ((buffer-live-p emacs-hmm--source) emacs-hmm--source)
+   ((and emacs-hmm--file (file-readable-p emacs-hmm--file))
+    (find-file-noselect emacs-hmm--file))
    (t nil)))
 
-(defun mindmapper--read-links (file)
+(defun emacs-hmm--read-links (file)
   "Return a symmetric hash of label paths to linked label paths for FILE."
-  (if (and file (mindmapper--structured-file-p file))
-      (plist-get (mindmapper--org-tree-annotations file) :links)
+  (if (and file (emacs-hmm--structured-file-p file))
+      (plist-get (emacs-hmm--org-tree-annotations file) :links)
     (make-hash-table :test 'equal)))
 
-(defun mindmapper--add-link (file a b &optional a-occ b-occ)
+(defun emacs-hmm--add-link (file a b &optional a-occ b-occ)
   "Link label paths A and B and return the updated link table.
 A-OCC and B-OCC disambiguate duplicate labels."
   (cond
-   ((and file (mindmapper--org-file-p file))
-    (mindmapper--org-add-link-file file a b a-occ b-occ)
-    (mindmapper--read-links file))
-   ((and file (mindmapper--markdown-file-p file))
-    (mindmapper--markdown-add-link-file file a b a-occ b-occ)
-    (mindmapper--read-links file))
+   ((and file (emacs-hmm--org-file-p file))
+    (emacs-hmm--org-add-link-file file a b a-occ b-occ)
+    (emacs-hmm--read-links file))
+   ((and file (emacs-hmm--markdown-file-p file))
+    (emacs-hmm--markdown-add-link-file file a b a-occ b-occ)
+    (emacs-hmm--read-links file))
    (t (make-hash-table :test 'equal))))
 
-(defun mindmapper--remove-links (labels)
+(defun emacs-hmm--remove-links (labels)
   "Remove every link involving LABELS from the current map."
-  (when mindmapper--file
+  (when emacs-hmm--file
     (let* ((node (ignore-errors
-                   (mindmapper--node-at
-                    (mindmapper--path-for-labels labels))))
-           (id (and node (mindmapper-node-id node)))
+                   (emacs-hmm--node-at
+                    (emacs-hmm--path-for-labels labels))))
+           (id (and node (emacs-hmm-node-id node)))
            (table (make-hash-table :test 'equal))
-           (source (or mindmapper--links
-                       (mindmapper--read-links mindmapper--file))))
+           (source (or emacs-hmm--links
+                       (emacs-hmm--read-links emacs-hmm--file))))
       (when id
-        (if (mindmapper--org-file-p mindmapper--file)
-            (mindmapper--org-edit-source
-             mindmapper--file
+        (if (emacs-hmm--org-file-p emacs-hmm--file)
+            (emacs-hmm--org-edit-source
+             emacs-hmm--file
              (lambda ()
-               (mindmapper--org-remove-id-from-links id)))
-          (mindmapper--markdown-edit-source
-           mindmapper--file
+               (emacs-hmm--org-remove-id-from-links id)))
+          (emacs-hmm--markdown-edit-source
+           emacs-hmm--file
            (lambda ()
-             (mindmapper--markdown-remove-id-from-links id)))))
+             (emacs-hmm--markdown-remove-id-from-links id)))))
       (maphash (lambda (a linked)
                  (unless (equal a labels)
                    (puthash
@@ -2936,278 +2936,278 @@ A-OCC and B-OCC disambiguate duplicate labels."
                     table)))
                source)
       (remhash labels table)
-      (setq mindmapper--links table))))
+      (setq emacs-hmm--links table))))
 
-(defun mindmapper--remap-links (old new)
+(defun emacs-hmm--remap-links (old new)
   "Move link entries under label prefix OLD to NEW."
-  (when mindmapper--links
+  (when emacs-hmm--links
     (let ((table (make-hash-table :test 'equal)))
       (maphash
        (lambda (a linked)
-         (let ((new-a (if (mindmapper--path-prefix-p old a)
+         (let ((new-a (if (emacs-hmm--path-prefix-p old a)
                           (append new (nthcdr (length old) a))
                         a))
                (new-linked
                 (mapcar (lambda (b)
-                          (if (mindmapper--path-prefix-p old b)
+                          (if (emacs-hmm--path-prefix-p old b)
                               (append new (nthcdr (length old) b))
                             b))
                         linked)))
            (puthash new-a new-linked table)))
-       mindmapper--links)
-      (setq mindmapper--links table))))
+       emacs-hmm--links)
+      (setq emacs-hmm--links table))))
 
-(defun mindmapper--node-links (labels)
+(defun emacs-hmm--node-links (labels)
   "Return LABELS' linked label paths, if any."
-  (and mindmapper--links (gethash labels mindmapper--links)))
+  (and emacs-hmm--links (gethash labels emacs-hmm--links)))
 
-(defun mindmapper--read-details (file)
+(defun emacs-hmm--read-details (file)
   "Return a hash table of label path to detail text for FILE."
-  (if (and file (mindmapper--structured-file-p file))
-      (plist-get (mindmapper--org-tree-annotations file) :details)
+  (if (and file (emacs-hmm--structured-file-p file))
+      (plist-get (emacs-hmm--org-tree-annotations file) :details)
     (make-hash-table :test 'equal)))
 
-(defun mindmapper--set-detail (file labels text)
+(defun emacs-hmm--set-detail (file labels text)
   "Store TEXT as the detail for node LABELS in FILE."
   (when file
     (cond
-     ((mindmapper--org-file-p file)
-      (mindmapper--org-edit-source
+     ((emacs-hmm--org-file-p file)
+      (emacs-hmm--org-edit-source
        file
        (lambda ()
          (save-excursion
            (pcase-let ((`(,pos . ,level)
-                        (mindmapper--org-find-heading-for-edit labels)))
-             (mindmapper--org-set-detail-at pos level text))))))
-     ((mindmapper--markdown-file-p file)
-      (mindmapper--markdown-edit-source
+                        (emacs-hmm--org-find-heading-for-edit labels)))
+             (emacs-hmm--org-set-detail-at pos level text))))))
+     ((emacs-hmm--markdown-file-p file)
+      (emacs-hmm--markdown-edit-source
        file
        (lambda ()
          (save-excursion
-           (let ((pos (mindmapper--markdown-goto-heading labels)))
-             (mindmapper--markdown-set-detail-at pos text)))))))))
+           (let ((pos (emacs-hmm--markdown-goto-heading labels)))
+             (emacs-hmm--markdown-set-detail-at pos text)))))))))
 
-(defun mindmapper--remove-detail (file labels)
+(defun emacs-hmm--remove-detail (file labels)
   "Remove the detail entry for LABELS from FILE."
   (when file
-    (mindmapper--set-detail file labels nil)))
+    (emacs-hmm--set-detail file labels nil)))
 
-(defun mindmapper--read-tags (file)
+(defun emacs-hmm--read-tags (file)
   "Return a hash table of label path to tag list for FILE."
-  (if (and file (mindmapper--structured-file-p file))
-      (plist-get (mindmapper--org-tree-annotations file) :tags)
+  (if (and file (emacs-hmm--structured-file-p file))
+      (plist-get (emacs-hmm--org-tree-annotations file) :tags)
     (make-hash-table :test 'equal)))
 
-(defun mindmapper--union-tags (a b)
+(defun emacs-hmm--union-tags (a b)
   "Return the union of tag lists A and B."
   (let ((result (copy-sequence a)))
     (dolist (tag b result)
       (cl-pushnew tag result :test #'equal))))
 
-(defun mindmapper--add-tag (file labels tag)
+(defun emacs-hmm--add-tag (file labels tag)
   "Add TAG to LABELS in FILE."
-  (mindmapper--jump-cache-note-change)
+  (emacs-hmm--jump-cache-note-change)
   (when file
     (cond
-     ((mindmapper--org-file-p file)
-      (let* ((table (mindmapper--read-tags file))
+     ((emacs-hmm--org-file-p file)
+      (let* ((table (emacs-hmm--read-tags file))
              (tags (gethash labels table)))
         (unless (member tag tags)
-          (mindmapper--org-write-tags file labels
+          (emacs-hmm--org-write-tags file labels
                                       (append tags (list tag))))))
-     ((mindmapper--markdown-file-p file)
-      (let* ((table (mindmapper--read-tags file))
+     ((emacs-hmm--markdown-file-p file)
+      (let* ((table (emacs-hmm--read-tags file))
              (tags (gethash labels table)))
         (unless (member tag tags)
-          (mindmapper--markdown-write-tags file labels
+          (emacs-hmm--markdown-write-tags file labels
                                            (append tags (list tag)))))))))
 
-(defun mindmapper--replace-tags (file labels tags)
+(defun emacs-hmm--replace-tags (file labels tags)
   "Set LABELS to TAGS in FILE.
 A nil TAGS removes the entry."
-  (mindmapper--jump-cache-note-change)
+  (emacs-hmm--jump-cache-note-change)
   (cond
-   ((and file (mindmapper--org-file-p file))
-    (mindmapper--org-write-tags file labels tags))
-   ((and file (mindmapper--markdown-file-p file))
-    (mindmapper--markdown-write-tags file labels tags))))
+   ((and file (emacs-hmm--org-file-p file))
+    (emacs-hmm--org-write-tags file labels tags))
+   ((and file (emacs-hmm--markdown-file-p file))
+    (emacs-hmm--markdown-write-tags file labels tags))))
 
-(defun mindmapper--remap-tags (old new)
+(defun emacs-hmm--remap-tags (old new)
   "Move tag entries under label prefix OLD to NEW."
-  (when mindmapper--tags
+  (when emacs-hmm--tags
     (let ((entries nil))
       (maphash (lambda (labels tags)
-                 (when (mindmapper--path-prefix-p old labels)
+                 (when (emacs-hmm--path-prefix-p old labels)
                    (push (cons labels tags) entries)))
-               mindmapper--tags)
+               emacs-hmm--tags)
       (dolist (entry entries)
         (let* ((labels (car entry))
                (tags (cdr entry))
                (moved (append new (nthcdr (length old) labels))))
-          (remhash labels mindmapper--tags)
+          (remhash labels emacs-hmm--tags)
           (puthash moved
-                   (mindmapper--union-tags
-                    (gethash moved mindmapper--tags) tags)
-                   mindmapper--tags))))))
+                   (emacs-hmm--union-tags
+                    (gethash moved emacs-hmm--tags) tags)
+                   emacs-hmm--tags))))))
 
-(defun mindmapper--remove-tags (prefix)
+(defun emacs-hmm--remove-tags (prefix)
   "Remove tag entries under label prefix PREFIX."
-  (when mindmapper--tags
+  (when emacs-hmm--tags
     (let ((keys nil))
       (maphash (lambda (labels _tags)
-                 (when (mindmapper--path-prefix-p prefix labels)
+                 (when (emacs-hmm--path-prefix-p prefix labels)
                    (push labels keys)))
-               mindmapper--tags)
+               emacs-hmm--tags)
       (dolist (labels keys)
-        (remhash labels mindmapper--tags)))))
+        (remhash labels emacs-hmm--tags)))))
 
-(defun mindmapper--remap-details (old new)
+(defun emacs-hmm--remap-details (old new)
   "Move detail entries under label prefix OLD to NEW."
-  (when mindmapper--details
+  (when emacs-hmm--details
     (let ((entries nil))
       (maphash (lambda (labels text)
-                 (when (mindmapper--path-prefix-p old labels)
+                 (when (emacs-hmm--path-prefix-p old labels)
                    (push (cons labels text) entries)))
-               mindmapper--details)
+               emacs-hmm--details)
       (dolist (entry entries)
         (let* ((labels (car entry))
                (text (cdr entry))
                (moved (append new (nthcdr (length old) labels))))
-          (remhash labels mindmapper--details)
-          (puthash moved text mindmapper--details))))))
+          (remhash labels emacs-hmm--details)
+          (puthash moved text emacs-hmm--details))))))
 
-(defun mindmapper--remove-details (prefix)
+(defun emacs-hmm--remove-details (prefix)
   "Remove detail entries under label prefix PREFIX."
-  (when mindmapper--details
+  (when emacs-hmm--details
     (let ((keys nil))
       (maphash (lambda (labels _text)
-                 (when (mindmapper--path-prefix-p prefix labels)
+                 (when (emacs-hmm--path-prefix-p prefix labels)
                    (push labels keys)))
-               mindmapper--details)
+               emacs-hmm--details)
       (dolist (labels keys)
-        (remhash labels mindmapper--details)))))
+        (remhash labels emacs-hmm--details)))))
 
-(defvar mindmapper-detail-mode-map
+(defvar emacs-hmm-detail-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map special-mode-map)
     map)
-  "Keymap for `mindmapper-detail-mode'.")
+  "Keymap for `emacs-hmm-detail-mode'.")
 
-(define-derived-mode mindmapper-detail-mode special-mode "Mindmap-Detail"
+(define-derived-mode emacs-hmm-detail-mode special-mode "Emacs-HMM-Detail"
   "Major mode for the node detail viewer."
   (setq-local truncate-lines nil)
   (setq-local word-wrap t))
 
-(keymap-set mindmapper-detail-mode-map "q" #'quit-window)
+(keymap-set emacs-hmm-detail-mode-map "q" #'quit-window)
 
-(defun mindmapper--show-detail-buffer (text title context)
+(defun emacs-hmm--show-detail-buffer (text title context)
   "Show detail TEXT under TITLE in a read-only buffer."
   (let ((buffer (get-buffer-create
-                 (format "*Mindmap Detail: %s*" title))))
+                 (format "*Emacs-HMM Detail: %s*" title))))
     (with-current-buffer buffer
       (let ((inhibit-read-only t))
         (erase-buffer)
-        (insert (mindmapper-view--strip-emoji text))
+        (insert (emacs-hmm-view--strip-emoji text))
         (unless (bolp)
           (insert "\n")))
-      (mindmapper-detail-mode)
-      (setq-local mindmapper-detail--context context)
+      (emacs-hmm-detail-mode)
+      (setq-local emacs-hmm-detail--context context)
       (setq header-line-format
-            (format " %s" (mindmapper-view--strip-emoji title)))
+            (format " %s" (emacs-hmm-view--strip-emoji title)))
       (goto-char (point-min)))
     (display-buffer buffer)))
 
-(defun mindmapper-show-detail ()
+(defun emacs-hmm-show-detail ()
   "Show the code block or detail data stored for the node at point.
 A code block takes precedence."
   (interactive)
-  (let* ((path (mindmapper--path-at-point))
-         (labels (and path (mindmapper--path-labels path)))
-         (text (and labels mindmapper--details
-                    (gethash labels mindmapper--details))))
+  (let* ((path (emacs-hmm--path-at-point))
+         (labels (and path (emacs-hmm--path-labels path)))
+         (text (and labels emacs-hmm--details
+                    (gethash labels emacs-hmm--details))))
     (unless path
       (user-error "Point is not on a node"))
-    (if (mindmapper--code-block-at path)
-        (mindmapper--show-code-block path (selected-window) (copy-marker (point)) nil)
+    (if (emacs-hmm--code-block-at path)
+        (emacs-hmm--show-code-block path (selected-window) (copy-marker (point)) nil)
       (when (or (null text) (string-empty-p text))
         (user-error "No detail for this node"))
       (let* ((view (current-buffer))
-             (file mindmapper--file)
-             (title (mindmapper--breadcrumb path))
+             (file emacs-hmm--file)
+             (title (emacs-hmm--breadcrumb path))
              (context (list :file file :labels labels :text text :view view)))
-        (mindmapper--show-detail-buffer text title context)))))
+        (emacs-hmm--show-detail-buffer text title context)))))
 
-(defun mindmapper-edit-detail ()
+(defun emacs-hmm-edit-detail ()
   "Edit the stored detail for the node at point.
 Details are commentary or metadata kept in the heading body; the
 node label is never changed.  An empty input
 removes the detail."
   (interactive)
-  (mindmapper-view--ensure-source-current)
-  (let* ((path (mindmapper--path-at-point))
-         (labels (and path (mindmapper--path-labels path))))
+  (emacs-hmm-view--ensure-source-current)
+  (let* ((path (emacs-hmm--path-at-point))
+         (labels (and path (emacs-hmm--path-labels path))))
     (unless path
       (user-error "Point is not on a node"))
-    (unless (hash-table-p mindmapper--details)
-      (setq-local mindmapper--details (make-hash-table :test 'equal)))
-    (let* ((current (gethash labels mindmapper--details))
+    (unless (hash-table-p emacs-hmm--details)
+      (setq-local emacs-hmm--details (make-hash-table :test 'equal)))
+    (let* ((current (gethash labels emacs-hmm--details))
            (text (read-string "Detail (empty removes): " current)))
-      (let ((mindmapper--edit-occurrences
-             (mindmapper--path-occurrences path)))
+      (let ((emacs-hmm--edit-occurrences
+             (emacs-hmm--path-occurrences path)))
         (if (string-empty-p (string-trim (or text "")))
             (progn
-              (when mindmapper--file
-                (mindmapper--remove-detail mindmapper--file labels))
-              (remhash labels mindmapper--details)
-              (setf (mindmapper-node-detail (mindmapper--node-at path)) nil)
+              (when emacs-hmm--file
+                (emacs-hmm--remove-detail emacs-hmm--file labels))
+              (remhash labels emacs-hmm--details)
+              (setf (emacs-hmm-node-detail (emacs-hmm--node-at path)) nil)
               (message "Detail removed"))
-          (when mindmapper--file
-            (mindmapper--set-detail mindmapper--file labels text))
-          (puthash labels text mindmapper--details)
-          (setf (mindmapper-node-detail (mindmapper--node-at path)) text)
+          (when emacs-hmm--file
+            (emacs-hmm--set-detail emacs-hmm--file labels text))
+          (puthash labels text emacs-hmm--details)
+          (setf (emacs-hmm-node-detail (emacs-hmm--node-at path)) text)
           (message "Detail saved")))
-      (mindmapper--refresh-view path)
-      (when (and (derived-mode-p 'mindmapper-view-mode)
-                 (fboundp 'mindmapper-view--refresh-other-views))
-        (mindmapper-view--refresh-other-views)))))
+      (emacs-hmm--refresh-view path)
+      (when (and (derived-mode-p 'emacs-hmm-view-mode)
+                 (fboundp 'emacs-hmm-view--refresh-other-views))
+        (emacs-hmm-view--refresh-other-views)))))
 
 
-(defun mindmapper--code-block-display-text (entry)
+(defun emacs-hmm--code-block-display-text (entry)
   "Return the fontified display text for code block ENTRY."
   (let ((language (plist-get entry :language))
-        (text (mindmapper-view--strip-emoji (plist-get entry :text))))
+        (text (emacs-hmm-view--strip-emoji (plist-get entry :text))))
     (mapconcat #'identity
-               (mindmapper--fontify-code-block-1
+               (emacs-hmm--fontify-code-block-1
                 language (split-string text "\n"))
                "\n")))
 
-(defun mindmapper--show-code-block (path _window _anchor &optional _hover)
+(defun emacs-hmm--show-code-block (path _window _anchor &optional _hover)
   "Show the code block at PATH."
-  (let ((entry (mindmapper--code-block-at path)))
+  (let ((entry (emacs-hmm--code-block-at path)))
     (unless entry
       (user-error "No code block for this node"))
     (let* ((language (plist-get entry :language))
-           (title (mindmapper-view--strip-emoji
+           (title (emacs-hmm-view--strip-emoji
                    (format "%s — %s code"
-                           (mindmapper--breadcrumb path) language)))
-           (code (mindmapper--code-block-display-text entry)))
-      (mindmapper--show-detail-buffer code title nil))))
+                           (emacs-hmm--breadcrumb path) language)))
+           (code (emacs-hmm--code-block-display-text entry)))
+      (emacs-hmm--show-detail-buffer code title nil))))
 
-(defun mindmapper--large-map-p (&optional file)
+(defun emacs-hmm--large-map-p (&optional file)
   "Return non-nil when FILE (or this view's map) exceeds the size threshold."
   (let ((file (cond
                ((bufferp file) (buffer-file-name file))
-               (file (or file mindmapper--file))
-               (t mindmapper--file))))
-    (and mindmapper-large-map-size
+               (file (or file emacs-hmm--file))
+               (t emacs-hmm--file))))
+    (and emacs-hmm-large-map-size
          file
          (file-readable-p file)
          (let ((attrs (file-attributes file)))
            (and attrs
-                (> (file-attribute-size attrs) mindmapper-large-map-size))))))
+                (> (file-attribute-size attrs) emacs-hmm-large-map-size))))))
 
 
-(defun mindmapper--sync-source-buffer (source)
+(defun emacs-hmm--sync-source-buffer (source)
   "Revert SOURCE only when its file changed on disk since visited."
   (when (and (buffer-file-name source)
              (not (verify-visited-file-modtime source)))
@@ -3217,7 +3217,7 @@ removes the detail."
 ;;; The source buffer
 
 ;;;###autoload
-(define-derived-mode mindmapper-org-mode org-mode "Mindmap-Org"
+(define-derived-mode emacs-hmm-org-mode org-mode "Emacs-HMM-Org"
   "Major mode for mind maps stored as Org files.
 The heading hierarchy is the map; heading body text is node detail,
 native Org tags are node tags, and the `:LINKS:' property points at
@@ -3225,23 +3225,23 @@ other headings by `:ID:'."
   (setq-local imenu-max-items 1000000)
   (setq-local imenu-max-item-length nil))
 
-(keymap-set mindmapper-org-mode-map "C-c C-h" #'mindmapper-view)
+(keymap-set emacs-hmm-org-mode-map "C-c C-h" #'emacs-hmm-view)
 
 ;;;###autoload
-(define-derived-mode mindmapper-markdown-mode text-mode "Mindmap-Markdown"
+(define-derived-mode emacs-hmm-markdown-mode text-mode "Emacs-HMM-Markdown"
   "Major mode for mind maps stored as Markdown files.
 Heading hierarchy is the map; heading body text is node detail, and
 metadata lives in hidden HTML comments."
   (setq-local comment-start "<!-- ")
   (setq-local comment-end " -->"))
 
-(keymap-set mindmapper-markdown-mode-map "C-c C-h" #'mindmapper-view)
+(keymap-set emacs-hmm-markdown-mode-map "C-c C-h" #'emacs-hmm-view)
 
-(defun mindmapper--org-labels-key (labels)
+(defun emacs-hmm--org-labels-key (labels)
   "Return a stable hash key for LABELS."
   (mapconcat #'identity labels "\0"))
 
-(defun mindmapper-migrate-to-org (source &optional target)
+(defun emacs-hmm-migrate-to-org (source &optional target)
   "Copy mind map SOURCE to an Org map file at TARGET.
 TARGET defaults to SOURCE with a `.org' extension.  The resulting map
 gets fresh UUIDs, body details, native Org tags, `:LINKS:' properties
@@ -3263,8 +3263,8 @@ for connections, `:BOOKMARK:' properties and TODO states.  Return TARGET."
          (text (with-temp-buffer
                  (insert-file-contents source)
                  (buffer-string)))
-         (tree (mindmapper-parse-string text))
-         (annotations (mindmapper--read-view-annotations source))
+         (tree (emacs-hmm-parse-string text))
+         (annotations (emacs-hmm--read-view-annotations source))
          (details (plist-get annotations :details))
          (tags (plist-get annotations :tags))
          (links (plist-get annotations :links))
@@ -3273,30 +3273,30 @@ for connections, `:BOOKMARK:' properties and TODO states.  Return TARGET."
          (ids (make-hash-table :test 'equal)))
     (cl-labels
         ((assign-ids (node labels)
-           (puthash (mindmapper--org-labels-key labels)
-                    (mindmapper--new-uuid)
+           (puthash (emacs-hmm--org-labels-key labels)
+                    (emacs-hmm--new-uuid)
                     ids)
            (let ((index 0))
-             (dolist (child (mindmapper-node-children node))
+             (dolist (child (emacs-hmm-node-children node))
                (assign-ids child
-                           (append labels (list (mindmapper-node-label child))))
+                           (append labels (list (emacs-hmm-node-label child))))
                (setq index (1+ index))))))
-      (assign-ids tree (list (mindmapper-node-label tree))))
+      (assign-ids tree (list (emacs-hmm-node-label tree))))
     (cl-labels
         ((render (node labels level)
-           (let* ((key (mindmapper--org-labels-key labels))
+           (let* ((key (emacs-hmm--org-labels-key labels))
                   (id (gethash key ids))
                   (linked-ids
                    (delq nil
                          (mapcar
                           (lambda (other)
                             (unless (equal other labels)
-                              (gethash (mindmapper--org-labels-key other)
+                              (gethash (emacs-hmm--org-labels-key other)
                                        ids)))
                           (gethash labels links))))
                   (heading
-                   (mindmapper--org-format-heading
-                    (mindmapper-node-label node)
+                   (emacs-hmm--org-format-heading
+                    (emacs-hmm-node-label node)
                     level
                     id
                     (gethash labels details)
@@ -3309,18 +3309,18 @@ for connections, `:BOOKMARK:' properties and TODO states.  Return TARGET."
                       (lambda (child)
                         (render child
                                 (append labels (list
-                                                (mindmapper-node-label child)))
+                                                (emacs-hmm-node-label child)))
                                 (1+ level)))
-                      (mindmapper-node-children node)
+                      (emacs-hmm-node-children node)
                       "")))))
       (let ((coding-system-for-write 'utf-8))
         (with-temp-file target
-          (insert "# -*- mode: mindmapper-org; -*-\n")
-          (insert (render tree (list (mindmapper-node-label tree)) 1)))))
+          (insert "# -*- mode: emacs-hmm-org; -*-\n")
+          (insert (render tree (list (emacs-hmm-node-label tree)) 1)))))
     (message "Migrated %s -> %s" source target)
     target))
 
-(defun mindmapper-migrate-to-markdown (source &optional target)
+(defun emacs-hmm-migrate-to-markdown (source &optional target)
   "Copy mind map SOURCE to a Markdown-format map file TARGET.
 TARGET defaults to SOURCE with a `.md' extension.  Metadata is stored
 in hidden HTML comments.  Return TARGET."
@@ -3338,87 +3338,87 @@ in hidden HTML comments.  Return TARGET."
                       (concat (file-name-sans-extension source) ".md")))))
     (when (equal source target)
       (user-error "Source and target must be different files"))
-    (let ((tree (mindmapper-parse-file source))
+    (let ((tree (emacs-hmm-parse-file source))
           (ids (make-hash-table :test 'equal)))
       (cl-labels
           ((collect-ids (node)
-             (when-let* ((id (mindmapper-node-id node)))
+             (when-let* ((id (emacs-hmm-node-id node)))
                (puthash id t ids))
-             (dolist (child (mindmapper-node-children node))
+             (dolist (child (emacs-hmm-node-children node))
                (collect-ids child)))
            (render (node level)
-             (let* ((id (or (mindmapper-node-id node)
-                            (mindmapper--new-uuid)))
+             (let* ((id (or (emacs-hmm-node-id node)
+                            (emacs-hmm--new-uuid)))
                     (links (cl-remove-if-not
                             (lambda (link) (gethash link ids))
-                            (mindmapper-node-links node))))
+                            (emacs-hmm-node-links node))))
                (concat
-                (mindmapper--markdown-format-heading
-                 (mindmapper-node-label node)
+                (emacs-hmm--markdown-format-heading
+                 (emacs-hmm-node-label node)
                  level
                  id
-                 (mindmapper-node-detail node)
-                 (mindmapper-node-tags node)
+                 (emacs-hmm-node-detail node)
+                 (emacs-hmm-node-tags node)
                  links
-                 (mindmapper-node-bookmark node)
-                 (mindmapper-node-todo node))
+                 (emacs-hmm-node-bookmark node)
+                 (emacs-hmm-node-todo node))
                 (mapconcat (lambda (child)
                              (render child (1+ level)))
-                           (mindmapper-node-children node)
+                           (emacs-hmm-node-children node)
                            "")))))
         (collect-ids tree)
         (let ((coding-system-for-write 'utf-8))
           (with-temp-file target
-            (insert "<!-- -*- mode: mindmapper-markdown; -*- -->\n")
+            (insert "<!-- -*- mode: emacs-hmm-markdown; -*- -->\n")
             (insert (render tree 1))))))
     (message "Copied %s -> %s" source target)
     target))
 
-(defun mindmapper--open-visited-map-in-view (buffer display)
+(defun emacs-hmm--open-visited-map-in-view (buffer display)
   "Open BUFFER's horizontal view using DISPLAY when it is a mind map file."
-  (when (and mindmapper-open-view-on-visit
+  (when (and emacs-hmm-open-view-on-visit
              (buffer-live-p buffer)
              (with-current-buffer buffer
-               (and (derived-mode-p 'mindmapper-org-mode
-                                    'mindmapper-markdown-mode)
-                    (not (derived-mode-p 'mindmapper-view-mode))
+               (and (derived-mode-p 'emacs-hmm-org-mode
+                                    'emacs-hmm-markdown-mode)
+                    (not (derived-mode-p 'emacs-hmm-view-mode))
                     (buffer-file-name)
                     (string-match-p
                      "\\.\\(?:org\\|md\\|markdown\\)\\'"
                      (buffer-file-name)))))
-    (let ((view (mindmapper-view buffer t)))
+    (let ((view (emacs-hmm-view buffer t)))
       (funcall display view)
       view)))
 
-(defun mindmapper--find-file-open-view (original &rest args)
+(defun emacs-hmm--find-file-open-view (original &rest args)
   "Run ORIGINAL with ARGS, then show a mind map's horizontal view."
   (let ((result (apply original args)))
     (or (and (bufferp result)
-             (mindmapper--open-visited-map-in-view
+             (emacs-hmm--open-visited-map-in-view
               result #'switch-to-buffer))
         result)))
 
-(defun mindmapper--find-file-other-window-open-view (original &rest args)
+(defun emacs-hmm--find-file-other-window-open-view (original &rest args)
   "Run ORIGINAL with ARGS, then show a mind map's horizontal view elsewhere."
   (let ((result (apply original args)))
     (or (and (bufferp result)
-             (mindmapper--open-visited-map-in-view
+             (emacs-hmm--open-visited-map-in-view
               result #'switch-to-buffer-other-window))
         result)))
 
-(defun mindmapper--find-file-other-frame-open-view (original &rest args)
+(defun emacs-hmm--find-file-other-frame-open-view (original &rest args)
   "Run ORIGINAL with ARGS, then show a mind map's horizontal view in a frame."
   (let ((result (apply original args)))
     (or (and (bufferp result)
-             (mindmapper--open-visited-map-in-view
+             (emacs-hmm--open-visited-map-in-view
               result #'switch-to-buffer-other-frame))
         result)))
 
-(advice-add 'find-file :around #'mindmapper--find-file-open-view)
+(advice-add 'find-file :around #'emacs-hmm--find-file-open-view)
 (advice-add 'find-file-other-window :around
-            #'mindmapper--find-file-other-window-open-view)
+            #'emacs-hmm--find-file-other-window-open-view)
 (advice-add 'find-file-other-frame :around
-            #'mindmapper--find-file-other-frame-open-view)
+            #'emacs-hmm--find-file-other-frame-open-view)
 
 
 ;;; Horizontal tree view and commands
@@ -3427,86 +3427,86 @@ in hidden HTML comments.  Return TARGET."
 (defvar desktop-buffer-mode-handlers)
 (declare-function desktop-file-name "desktop" (filename dirname))
 
-(defgroup mindmapper-view nil
-  "Horizontal view for mindmapper."
-  :group 'mindmapper
-  :prefix "mindmapper-view-")
+(defgroup emacs-hmm-view nil
+  "Horizontal view for emacs-hmm."
+  :group 'emacs-hmm
+  :prefix "emacs-hmm-view-")
 
-(defcustom mindmapper-view-max-label-width 36
+(defcustom emacs-hmm-view-max-label-width 36
   "Maximum label width in the horizontal view."
   :type 'integer
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defconst mindmapper-view--key-separator-regexp
+(defconst emacs-hmm-view--key-separator-regexp
   (concat "\\(?:"
           ":[ \t]+"
           "\\|[ \t]+-[ \t]+"
           "\\)")
   "Internal regexp for strict `A: B' and `A - B' key separators.")
 
-(defcustom mindmapper-view-gap 6
+(defcustom emacs-hmm-view-gap 6
   "Horizontal gap between a node and its children."
   :type 'integer
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-line-spacing 1
+(defcustom emacs-hmm-view-line-spacing 1
   "Blank rows left between leaf nodes."
   :type 'integer
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-auto-expand-child t
+(defcustom emacs-hmm-view-auto-expand-child t
   "Whether moving to a folded node expands its immediate children.
 Only one level is opened; deeper folded descendants stay folded."
   :type 'boolean
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-autosave-on-switch t
+(defcustom emacs-hmm-view-autosave-on-switch t
   "Whether switching from an Org source buffer to the horizontal view saves it.
 When non-nil, a modified Org source buffer is saved automatically before
 the view is opened or synced, so the rendered details, tags, links and
 IDs match the file on disk."
   :type 'boolean
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-detail-view t
+(defcustom emacs-hmm-view-detail-view t
   "Whether view nodes show stored details inline as NODE: DETAIL."
   :type 'boolean
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-detail-current-only t
+(defcustom emacs-hmm-view-detail-current-only t
   "Whether only the active view node shows its inline detail.
 When non-nil, moving to another node moves the detail with it.  Set
 to nil to show stored details under every node."
   :type 'boolean
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-detail-max-lines 20
+(defcustom emacs-hmm-view-detail-max-lines 20
   "Maximum number of inline detail lines rendered under a node.
 The last line is replaced with an ellipsis when truncated.  Set to nil
 for no limit; `o' always shows the full detail."
   :type '(choice (const :tag "No limit" nil) integer)
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-folded-count t
+(defcustom emacs-hmm-view-folded-count t
   "Whether folded nodes show a child/descendant counter beside `[+]'."
   :type 'boolean
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-folded-count-scope 'descendants
-  "What `mindmapper-view-folded-count' counts.
+(defcustom emacs-hmm-view-folded-count-scope 'descendants
+  "What `emacs-hmm-view-folded-count' counts.
 `descendants' counts every hidden node below the folded node;
 `children' counts only its immediate children."
   :type '(choice (const :tag "All descendants" descendants)
                  (const :tag "Immediate children" children))
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-folded-count-format "[+%d]"
+(defcustom emacs-hmm-view-folded-count-format "[+%d]"
   "Format string for a folded node's counter.
 It must contain one `%d' conversion.  The default renders `[+3]'."
   :type 'string
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-breadcrumb-parent t
+(defcustom emacs-hmm-view-breadcrumb-parent t
   "Whether an over-wide view replaces ancestors with a breadcrumb node.
 When the rendered tree is wider than the window, the parent chain of the
 active node is shown as one pseudo node whose ancestor labels are
@@ -3516,226 +3516,226 @@ The connector rail ends at the last ancestor and continues below it to
 branch the parent's children in source order.  Set to nil to keep the
 full tree and scroll instead."
   :type 'boolean
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-center-view t
+(defcustom emacs-hmm-view-center-view t
   "Whether the whole horizontal view is padded and centred in the window.
 When non-nil, the rendered tree (or link graph) is drawn with blank
 margins on the left, right, top and bottom so the complete display is
 centred, independent of which node is active.  Default on."
   :type 'boolean
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defcustom mindmapper-view-center-selected t
+(defcustom emacs-hmm-view-center-selected t
   "Whether the active node is always kept centred.
 When non-nil, moving to a node or redrawing the view scrolls the
 window both horizontally and vertically so the active node sits in the
 middle of the horizontal window.  This applies in the normal tree and in the
 link graph alike.  Default on."
   :type 'boolean
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-active
+(defface emacs-hmm-view-active
   '((t :inherit hl-line :extend nil))
   "Face for the active node in the horizontal view."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-node
+(defface emacs-hmm-view-node
   '((t :inherit default))
   "Face for ordinary nodes in the horizontal view."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-key
+(defface emacs-hmm-view-key
   '((t :inherit font-lock-keyword-face :weight bold))
   "Face for the text before the first key separator in an view node label."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-detail
+(defface emacs-hmm-view-detail
   '((t :inherit shadow :slant italic))
   "Face for stored detail/commentary lines in the horizontal view."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-bookmark
-  '((t :inherit mindmapper-bookmark))
+(defface emacs-hmm-view-bookmark
+  '((t :inherit emacs-hmm-bookmark))
   "Face for bookmarked nodes in the horizontal view."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-todo
+(defface emacs-hmm-view-todo
   '((t :foreground "red" :weight bold))
   "Face for TODO markers in the horizontal view."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-done
+(defface emacs-hmm-view-done
   '((t :foreground "green"))
   "Face for DONE markers in the horizontal view."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-root
+(defface emacs-hmm-view-root
   '((t :inherit bold))
   "Face for the root node in the horizontal view."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-connector
+(defface emacs-hmm-view-connector
   '((t :inherit shadow))
   "Face for tree connectors in the horizontal view."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(defface mindmapper-view-marker
+(defface emacs-hmm-view-marker
   '((t :inherit shadow))
   "Face for folded markers and navigation hints."
-  :group 'mindmapper-view)
+  :group 'emacs-hmm-view)
 
-(cl-defstruct (mindmapper-view-node
-               (:constructor mindmapper-view-node-create))
+(cl-defstruct (emacs-hmm-view-node
+               (:constructor emacs-hmm-view-node-create))
   "A visible node in the view layout."
   path label lines children x y w h label-h label-start todo)
 
-(defvar-local mindmapper-view--active '(root)
+(defvar-local emacs-hmm-view--active '(root)
   "Path of the active node.")
 
-(defvar-local mindmapper-view--narrow-path nil
+(defvar-local emacs-hmm-view--narrow-path nil
   "Path of the subtree root shown in this view, or nil for the whole map.")
 
-(defvar-local mindmapper-view--ranges nil
+(defvar-local emacs-hmm-view--ranges nil
   "Hash table mapping paths to their first/last buffer range.")
 
-(defvar-local mindmapper-view--line-ranges nil
+(defvar-local emacs-hmm-view--line-ranges nil
   "Hash table mapping paths to one buffer range per rendered line.")
 
-(defvar-local mindmapper-view--nodes nil
+(defvar-local emacs-hmm-view--nodes nil
   "Visible view nodes in the current layout.")
 
-(defvar-local mindmapper-view--order nil
+(defvar-local emacs-hmm-view--order nil
   "Visible view nodes ordered top-to-bottom.")
 
-(defvar-local mindmapper-view--overlays nil
+(defvar-local emacs-hmm-view--overlays nil
   "Overlays highlighting the active node, one per label line.")
 
-(defvar-local mindmapper-view--overlay nil
+(defvar-local emacs-hmm-view--overlay nil
   "First active-node overlay, retained for compatibility and tests.")
 
-(defvar-local mindmapper-view--focus-canonical nil
+(defvar-local emacs-hmm-view--focus-canonical nil
   "Path whose focus state the collapse hash currently encodes.
 Non-nil means only that path and its ancestors are open, so a later
 focus can be applied incrementally.  Cleared by manual folding.")
 
-(defvar-local mindmapper-view--visible-total 0
+(defvar-local emacs-hmm-view--visible-total 0
   "Number of visible nodes in the last draw.")
 
-(defvar-local mindmapper-view--connector-cells nil
+(defvar-local emacs-hmm-view--connector-cells nil
   "Grid cells that contain tree connectors during a draw.")
 
-(defvar-local mindmapper-view--freeform nil
+(defvar-local emacs-hmm-view--freeform nil
   "Non-nil when the horizontal view shows only marked subtrees.")
 
-(defvar mindmapper-view--build-active nil
+(defvar emacs-hmm-view--build-active nil
   "Active path used while building a layout for current-only details.")
-(defconst mindmapper-view-max-expanded-nodes 40
+(defconst emacs-hmm-view-max-expanded-nodes 40
   "Hard limit on the number of visible nodes in a view.")
 
-(defvar mindmapper-view--node-budget nil
+(defvar emacs-hmm-view--node-budget nil
   "Remaining layout node budget during a build, or nil for unlimited.")
 
-(defvar-local mindmapper-view--truncated nil
+(defvar-local emacs-hmm-view--truncated nil
   "Non-nil when the last redraw omitted nodes at the node limit.")
 
-(defvar-local mindmapper-view--source-file-state nil
+(defvar-local emacs-hmm-view--source-file-state nil
   "On-disk state of the source file when the view was last refreshed.")
 
-(defvar mindmapper--edit-occurrences nil
+(defvar emacs-hmm--edit-occurrences nil
   "Per-level duplicate-label occurrences for the heading being edited.")
 
-(defvar-local mindmapper-view--link-view nil
+(defvar-local emacs-hmm-view--link-view nil
   "Active node path while the link graph is shown, or nil.")
 
-(defvar-local mindmapper-view--view-window-size nil
+(defvar-local emacs-hmm-view--view-window-size nil
   "Window (width . height) used for the last centred view.")
 
-(defvar-local mindmapper-view--view-overflow nil
+(defvar-local emacs-hmm-view--view-overflow nil
   "Cons of booleans: whether the view overflows horizontally/vertically.")
 
-(defvar-local mindmapper-view--only-marked nil
+(defvar-local emacs-hmm-view--only-marked nil
   "Non-nil while building a freeform view.")
 
-(defvar-local mindmapper-view--last-source-point nil
+(defvar-local emacs-hmm-view--last-source-point nil
   "Source buffer point last synchronized with this horizontal view.")
 
-(defvar-local mindmapper-view--last-source-path nil
+(defvar-local emacs-hmm-view--last-source-path nil
   "Source heading path last synchronized with this horizontal view.")
 
-(defvar mindmapper-view-mode-map
+(defvar emacs-hmm-view-mode-map
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map special-mode-map)
     map)
-  "Keymap for `mindmapper-view-mode'.")
+  "Keymap for `emacs-hmm-view-mode'.")
 
-(defun mindmapper-view--node-at-path (path)
-  "Return the original mindmapper node at PATH."
-  (mindmapper--node-at path))
+(defun emacs-hmm-view--node-at-path (path)
+  "Return the original emacs-hmm node at PATH."
+  (emacs-hmm--node-at path))
 
-(defun mindmapper-view--visible-count (collapsed &optional focus expand-prefix)
+(defun emacs-hmm-view--visible-count (collapsed &optional focus expand-prefix)
   "Count visible nodes under COLLAPSED state, stopping past the limit.
 FOCUS, when non-nil, prunes branches outside that focus path.  When
 EXPAND-PREFIX is non-nil, paths inside that subtree are treated as fully
 expanded regardless of COLLAPSED so the limit can be checked early."
-  (let* ((scope (mindmapper-view--scope-root))
-         (limit mindmapper-view-max-expanded-nodes)
+  (let* ((scope (emacs-hmm-view--scope-root))
+         (limit emacs-hmm-view-max-expanded-nodes)
          (collapsed (or collapsed (make-hash-table :test 'equal)))
          (focus (and focus
-                     (mindmapper-view--in-scope-p focus)
+                     (emacs-hmm-view--in-scope-p focus)
                      focus))
          (expand-prefix (and expand-prefix
-                             (mindmapper-view--in-scope-p expand-prefix)
+                             (emacs-hmm-view--in-scope-p expand-prefix)
                              expand-prefix)))
     (cl-labels
         ((walk (node path)
            (if (or (and (not (and expand-prefix
-                                   (mindmapper--path-prefix-p
+                                   (emacs-hmm--path-prefix-p
                                     expand-prefix path)))
                          (gethash path collapsed))
-                   (mindmapper--code-block-language
-                    (mindmapper-node-label node))
+                   (emacs-hmm--code-block-language
+                    (emacs-hmm-node-label node))
                    (and focus
-                        (not (mindmapper--path-prefix-p path focus))))
+                        (not (emacs-hmm--path-prefix-p path focus))))
                1
              (let ((count 1)
                    (index 0))
                (catch 'limit
-                 (dolist (child (mindmapper-node-children node))
+                 (dolist (child (emacs-hmm-node-children node))
                    (setq count
                          (+ count (walk child (append path (list index)))))
                    (when (> count limit)
                      (throw 'limit (1+ limit)))
                    (setq index (1+ index)))
                  count)))))
-      (walk (mindmapper--node-at scope) scope))))
-(defun mindmapper-view--scope-root ()
+      (walk (emacs-hmm--node-at scope) scope))))
+(defun emacs-hmm-view--scope-root ()
   "Return the root path of the tree currently displayed by this view."
-  (or mindmapper-view--narrow-path mindmapper--root-path))
+  (or emacs-hmm-view--narrow-path emacs-hmm--root-path))
 
-(defun mindmapper-view--in-scope-p (path)
+(defun emacs-hmm-view--in-scope-p (path)
   "Return non-nil when PATH is inside the current view scope."
-  (or (null mindmapper-view--narrow-path)
-      (mindmapper--path-prefix-p mindmapper-view--narrow-path path)))
+  (or (null emacs-hmm-view--narrow-path)
+      (emacs-hmm--path-prefix-p emacs-hmm-view--narrow-path path)))
 
-(defun mindmapper-view--scoped-marked-paths ()
+(defun emacs-hmm-view--scoped-marked-paths ()
   "Return marked subtree roots inside the current view scope."
-  (cl-remove-if-not #'mindmapper-view--in-scope-p
-                    (mindmapper--marked-paths)))
+  (cl-remove-if-not #'emacs-hmm-view--in-scope-p
+                    (emacs-hmm--marked-paths)))
 
-(defun mindmapper-view--node-count (node)
+(defun emacs-hmm-view--node-count (node)
   "Return the number of nodes in NODE's subtree.
 The parser caches this on every node, so this is normally O(1)."
-  (or (mindmapper-node-size node)
+  (or (emacs-hmm-node-size node)
       (let ((count
-             (if (mindmapper-node-children node)
-                 (1+ (cl-loop for child in (mindmapper-node-children node)
-                              sum (mindmapper-view--node-count child)))
+             (if (emacs-hmm-node-children node)
+                 (1+ (cl-loop for child in (emacs-hmm-node-children node)
+                              sum (emacs-hmm-view--node-count child)))
                1)))
-        (setf (mindmapper-node-size node) count)
+        (setf (emacs-hmm-node-size node) count)
         count)))
 
-(defun mindmapper-view--path-chain (path)
+(defun emacs-hmm-view--path-chain (path)
   "Return the list of paths from the root down to PATH."
   (let (chain)
     (while path
@@ -3743,11 +3743,11 @@ The parser caches this on every node, so this is normally O(1)."
       (setq path (butlast path)))
     chain))
 
-(defun mindmapper-view--refocus (old new)
+(defun emacs-hmm-view--refocus (old new)
   "Move collapse state from a focus on OLD to one on NEW.
 Return non-nil when visible branches actually changed."
-  (let* ((old-chain (mindmapper-view--path-chain old))
-         (new-chain (mindmapper-view--path-chain new))
+  (let* ((old-chain (emacs-hmm-view--path-chain old))
+         (new-chain (emacs-hmm-view--path-chain new))
          (common 0)
          (changed nil))
     (while (and (< common (length old-chain))
@@ -3755,21 +3755,21 @@ Return non-nil when visible branches actually changed."
                 (equal (nth common old-chain) (nth common new-chain)))
       (setq common (1+ common)))
     (dolist (p (nthcdr common old-chain))
-      (let ((node (ignore-errors (mindmapper--node-at p))))
-        (when (and node (mindmapper-node-children node))
-          (unless (gethash p mindmapper--collapsed)
+      (let ((node (ignore-errors (emacs-hmm--node-at p))))
+        (when (and node (emacs-hmm-node-children node))
+          (unless (gethash p emacs-hmm--collapsed)
             (setq changed t))
-          (puthash p t mindmapper--collapsed))))
+          (puthash p t emacs-hmm--collapsed))))
     (dolist (p (nthcdr common new-chain))
-      (when (gethash p mindmapper--collapsed)
+      (when (gethash p emacs-hmm--collapsed)
         (setq changed t))
-      (remhash p mindmapper--collapsed))
-    (when (gethash mindmapper--root-path mindmapper--collapsed)
+      (remhash p emacs-hmm--collapsed))
+    (when (gethash emacs-hmm--root-path emacs-hmm--collapsed)
       (setq changed t)
-      (remhash mindmapper--root-path mindmapper--collapsed))
+      (remhash emacs-hmm--root-path emacs-hmm--collapsed))
     changed))
 
-(defun mindmapper-view--emoji-char-p (char)
+(defun emacs-hmm-view--emoji-char-p (char)
   "Return non-nil when CHAR is an emoji or emoji component."
   (or (and (<= #x1F000 char #x1FAFF))
       (and (<= #x1F1E6 char #x1F1FF))
@@ -3787,7 +3787,7 @@ Return non-nil when visible branches actually changed."
                    #x25FE #x2934 #x2935 #x3030 #x303D #x3297
                    #x3299))))
 
-(defun mindmapper-view--strip-emoji (text)
+(defun emacs-hmm-view--strip-emoji (text)
   "Return TEXT with emoji and whitespace surrounding emoji removed.
 Non-emoji text spacing and text properties are preserved."
   (if (or (null text)
@@ -3803,7 +3803,7 @@ Non-emoji text spacing and text properties are preserved."
                           (memq char '(?\s ?\t ?\n ?\r)))))
       (while (< i len)
         (let ((char (aref text i)))
-          (if (mindmapper-view--emoji-char-p char)
+          (if (emacs-hmm-view--emoji-char-p char)
               (progn
                 (setq changed t)
                 (let ((had-space nil))
@@ -3830,26 +3830,26 @@ Non-emoji text spacing and text properties are preserved."
           text
         (apply #'concat (nreverse parts))))))
 
-(defun mindmapper-view--build-children (children path)
+(defun emacs-hmm-view--build-children (children path)
   "Build visible layout children under PATH in source order.
 The focused or active path is built first so it survives the node cap."
-  (let* ((focus (and mindmapper-view--focus-canonical
-                     (not mindmapper-view--only-marked)
-                     (mindmapper-view--in-scope-p
-                      mindmapper-view--focus-canonical)
-                     mindmapper-view--focus-canonical))
-         (priority-path (or focus mindmapper-view--build-active))
+  (let* ((focus (and emacs-hmm-view--focus-canonical
+                     (not emacs-hmm-view--only-marked)
+                     (emacs-hmm-view--in-scope-p
+                      emacs-hmm-view--focus-canonical)
+                     emacs-hmm-view--focus-canonical))
+         (priority-path (or focus emacs-hmm-view--build-active))
          (priority-index
           (and priority-path
-               (mindmapper--path-prefix-p path priority-path)
+               (emacs-hmm--path-prefix-p path priority-path)
                (< (length path) (length priority-path))
                (nth (length path) priority-path)))
          (indices (cl-loop for _child in children
                            for i from 0
-                           when (or (not mindmapper-view--only-marked)
-                                    (and mindmapper--marked
+                           when (or (not emacs-hmm-view--only-marked)
+                                    (and emacs-hmm--marked
                                          (gethash (append path (list i))
-                                                  mindmapper--marked)))
+                                                  emacs-hmm--marked)))
                            collect i))
          (ordered (if (and priority-index
                            (memq priority-index indices))
@@ -3858,95 +3858,95 @@ The focused or active path is built first so it survives the node cap."
                     indices))
          (built nil))
     (dolist (i ordered)
-      (let ((layout (mindmapper-view--build
+      (let ((layout (emacs-hmm-view--build
                      (nth i children) (append path (list i)))))
         (when layout
           (push (cons i layout) built))))
     (mapcar #'cdr (sort built (lambda (a b) (< (car a) (car b)))))))
 
-(defun mindmapper-view--build (node path &optional no-children)
+(defun emacs-hmm-view--build (node path &optional no-children)
   "Build a view layout node for NODE at PATH.
 NO-CHILDREN renders the node as a leaf, used by the link graph.
-A non-nil `mindmapper-view--node-budget' caps the total built nodes."
-  (when (and mindmapper-view--node-budget
-             (<= mindmapper-view--node-budget 0))
-    (setq mindmapper-view--truncated t))
-  (when (or (null mindmapper-view--node-budget)
-            (> mindmapper-view--node-budget 0))
-    (when mindmapper-view--node-budget
-      (setq mindmapper-view--node-budget (1- mindmapper-view--node-budget)))
+A non-nil `emacs-hmm-view--node-budget' caps the total built nodes."
+  (when (and emacs-hmm-view--node-budget
+             (<= emacs-hmm-view--node-budget 0))
+    (setq emacs-hmm-view--truncated t))
+  (when (or (null emacs-hmm-view--node-budget)
+            (> emacs-hmm-view--node-budget 0))
+    (when emacs-hmm-view--node-budget
+      (setq emacs-hmm-view--node-budget (1- emacs-hmm-view--node-budget)))
     (let* ((label (string-trim
-                 (mindmapper-view--strip-emoji
-                  (mindmapper-node-label node))))
-         (node-labels (mindmapper--path-labels path))
-         (ambiguous (mindmapper-view--labels-ambiguous-p path))
+                 (emacs-hmm-view--strip-emoji
+                  (emacs-hmm-node-label node))))
+         (node-labels (emacs-hmm--path-labels path))
+         (ambiguous (emacs-hmm-view--labels-ambiguous-p path))
          (tags (if ambiguous
-                   (mindmapper-node-tags node)
-                 (and mindmapper--tags
-                      (gethash node-labels mindmapper--tags))))
+                   (emacs-hmm-node-tags node)
+                 (and emacs-hmm--tags
+                      (gethash node-labels emacs-hmm--tags))))
          (todo (if ambiguous
-                   (mindmapper-node-todo node)
-                 (and mindmapper--todo
-                      (gethash node-labels mindmapper--todo))))
-         (detail (and mindmapper-view-detail-view
-                      (or (not mindmapper-view-detail-current-only)
-                          (equal path (or mindmapper-view--build-active
-                                          mindmapper-view--active)))
+                   (emacs-hmm-node-todo node)
+                 (and emacs-hmm--todo
+                      (gethash node-labels emacs-hmm--todo))))
+         (detail (and emacs-hmm-view-detail-view
+                      (or (not emacs-hmm-view-detail-current-only)
+                          (equal path (or emacs-hmm-view--build-active
+                                          emacs-hmm-view--active)))
                       (if ambiguous
-                          (mindmapper-node-detail node)
-                        (and mindmapper--details
-                             (gethash node-labels mindmapper--details)))))
-         (children (mindmapper-node-children node))
-         (focus (and mindmapper-view--focus-canonical
-                     (not mindmapper-view--only-marked)
-                     (mindmapper-view--in-scope-p
-                      mindmapper-view--focus-canonical)
-                     mindmapper-view--focus-canonical))
+                          (emacs-hmm-node-detail node)
+                        (and emacs-hmm--details
+                             (gethash node-labels emacs-hmm--details)))))
+         (children (emacs-hmm-node-children node))
+         (focus (and emacs-hmm-view--focus-canonical
+                     (not emacs-hmm-view--only-marked)
+                     (emacs-hmm-view--in-scope-p
+                      emacs-hmm-view--focus-canonical)
+                     emacs-hmm-view--focus-canonical))
          (in-focus (or (null focus)
-                       (mindmapper--path-prefix-p path focus)))
-         (collapsed (or (gethash path mindmapper--collapsed)
+                       (emacs-hmm--path-prefix-p path focus)))
+         (collapsed (or (gethash path emacs-hmm--collapsed)
                         (not in-focus)))
-         (language (mindmapper--code-block-language label))
+         (language (emacs-hmm--code-block-language label))
          (lines (if language
                     (cons label
                           (mapcar (lambda (child)
-                                    (mindmapper-view--strip-emoji
-                                     (mindmapper--code-line-text
-                                      (mindmapper-node-label child))))
+                                    (emacs-hmm-view--strip-emoji
+                                     (emacs-hmm--code-line-text
+                                      (emacs-hmm-node-label child))))
                                   children))
-                  (mindmapper--wrap-text label mindmapper-view-max-label-width)))
+                  (emacs-hmm--wrap-text label emacs-hmm-view-max-label-width)))
          (visible (unless (or collapsed language no-children)
-                    (mindmapper-view--build-children children path)))
-         (layout (mindmapper-view-node-create
+                    (emacs-hmm-view--build-children children path)))
+         (layout (emacs-hmm-view-node-create
                   :path path :label label :lines lines :children visible
                   :todo todo)))
     (when todo
       (setcar lines (concat todo " " (car lines)))
-      (setf (mindmapper-view-node-lines layout) lines))
-    (when (and mindmapper--marked
-               (gethash path mindmapper--marked))
+      (setf (emacs-hmm-view-node-lines layout) lines))
+    (when (and emacs-hmm--marked
+               (gethash path emacs-hmm--marked))
       (setq lines (cons (concat "* " (car lines)) (cdr lines)))
-      (setf (mindmapper-view-node-lines layout) lines))
+      (setf (emacs-hmm-view-node-lines layout) lines))
     (when tags
-      (let ((suffix (mindmapper-view--strip-emoji
-                     (mindmapper--tag-suffix tags path))))
+      (let ((suffix (emacs-hmm-view--strip-emoji
+                     (emacs-hmm--tag-suffix tags path))))
         (if language
             (setcar lines (concat (car lines) suffix))
           (setcar (last lines) (concat (car (last lines)) suffix)))
-        (setf (mindmapper-view-node-lines layout) lines)))
+        (setf (emacs-hmm-view-node-lines layout) lines)))
     (when (and collapsed children (not language) (not no-children))
-      (let* ((count (if (eq mindmapper-view-folded-count-scope 'children)
+      (let* ((count (if (eq emacs-hmm-view-folded-count-scope 'children)
                         (length children)
-                      (1- (mindmapper-view--node-count node))))
-             (marker (if mindmapper-view-folded-count
-                         (format mindmapper-view-folded-count-format count)
+                      (1- (emacs-hmm-view--node-count node))))
+             (marker (if emacs-hmm-view-folded-count
+                         (format emacs-hmm-view-folded-count-format count)
                        "[+]"))
              (copy (copy-sequence lines)))
         (setcar (last copy) (concat (car (last copy)) " " marker))
-        (setf (mindmapper-view-node-lines layout) copy)))
-    (let* ((lines (mindmapper-view-node-lines layout))
+        (setf (emacs-hmm-view-node-lines layout) copy)))
+    (let* ((lines (emacs-hmm-view-node-lines layout))
            (label-h (length lines))
-           (link-count (length (mindmapper--node-links node-labels)))
+           (link-count (length (emacs-hmm--node-links node-labels)))
            (label-start (if (> link-count 0) 1 0)))
       (when (> link-count 0)
         (setq lines
@@ -3955,72 +3955,72 @@ A non-nil `mindmapper-view--node-budget' caps the total built nodes."
                     lines)))
       (when (and detail (not language)
                  (not (string-empty-p (string-trim detail))))
-        (let ((width (max 10 (- mindmapper-view-max-label-width 2)))
+        (let ((width (max 10 (- emacs-hmm-view-max-label-width 2)))
               (detail-lines nil))
           (dolist (raw (split-string (string-trim detail) "\n"))
-            (let ((clean (mindmapper-view--strip-emoji raw)))
+            (let ((clean (emacs-hmm-view--strip-emoji raw)))
               (unless (string-empty-p clean)
-                (dolist (line (mindmapper--wrap-text clean width))
+                (dolist (line (emacs-hmm--wrap-text clean width))
                   (push (concat "  " line) detail-lines)))))
           (setq detail-lines (nreverse detail-lines))
-          (when (and mindmapper-view-detail-max-lines
+          (when (and emacs-hmm-view-detail-max-lines
                      (> (length detail-lines)
-                        mindmapper-view-detail-max-lines))
+                        emacs-hmm-view-detail-max-lines))
             (setq detail-lines
-                  (if (<= mindmapper-view-detail-max-lines 0)
+                  (if (<= emacs-hmm-view-detail-max-lines 0)
                       nil
                     (append (cl-subseq
                              detail-lines 0
-                             (1- mindmapper-view-detail-max-lines))
+                             (1- emacs-hmm-view-detail-max-lines))
                             (list "  …")))))
           (setq lines (append lines detail-lines))))
-      (setf (mindmapper-view-node-label-h layout) label-h
-            (mindmapper-view-node-label-start layout) label-start
-            (mindmapper-view-node-lines layout) lines))
-    (setf (mindmapper-view-node-w layout)
-          (cl-loop for line in (mindmapper-view-node-lines layout)
+      (setf (emacs-hmm-view-node-label-h layout) label-h
+            (emacs-hmm-view-node-label-start layout) label-start
+            (emacs-hmm-view-node-lines layout) lines))
+    (setf (emacs-hmm-view-node-w layout)
+          (cl-loop for line in (emacs-hmm-view-node-lines layout)
                    maximize (string-width line)))
-    (setf (mindmapper-view-node-h layout)
-          (length (mindmapper-view-node-lines layout)))
+    (setf (emacs-hmm-view-node-h layout)
+          (length (emacs-hmm-view-node-lines layout)))
     layout)))
 
-(defun mindmapper-view--flatten (node)
+(defun emacs-hmm-view--flatten (node)
   "Return NODE and all of its visible descendants."
-  (cons node (cl-mapcan #'mindmapper-view--flatten
-                        (mindmapper-view-node-children node))))
+  (cons node (cl-mapcan #'emacs-hmm-view--flatten
+                        (emacs-hmm-view-node-children node))))
 
-(defun mindmapper-view--assign-x (node x)
+(defun emacs-hmm-view--assign-x (node x)
   "Assign X to NODE and its children."
-  (setf (mindmapper-view-node-x node) x)
-  (let ((child-x (+ x (mindmapper-view-node-w node) mindmapper-view-gap)))
-    (dolist (child (mindmapper-view-node-children node))
-      (mindmapper-view--assign-x child child-x))))
+  (setf (emacs-hmm-view-node-x node) x)
+  (let ((child-x (+ x (emacs-hmm-view-node-w node) emacs-hmm-view-gap)))
+    (dolist (child (emacs-hmm-view-node-children node))
+      (emacs-hmm-view--assign-x child child-x))))
 
-(defun mindmapper-view--assign-y (node y)
+(defun emacs-hmm-view--assign-y (node y)
   "Assign Y to NODE and its children, returning the next free row."
-  (if (null (mindmapper-view-node-children node))
+  (if (null (emacs-hmm-view-node-children node))
       (progn
-        (setf (mindmapper-view-node-y node) y)
-        (+ y (mindmapper-view-node-h node) mindmapper-view-line-spacing))
+        (setf (emacs-hmm-view-node-y node) y)
+        (+ y (emacs-hmm-view-node-h node) emacs-hmm-view-line-spacing))
     (let ((next y))
-      (let ((offset (or (mindmapper-view-node-label-start node) 0))
-            (child-start (+ y (or (mindmapper-view-node-label-start node) 0))))
-      (dolist (child (mindmapper-view-node-children node))
-        (setq next (mindmapper-view--assign-y child child-start))
+      (let ((offset (or (emacs-hmm-view-node-label-start node) 0))
+            (child-start (+ y (or (emacs-hmm-view-node-label-start node) 0))))
+      (dolist (child (emacs-hmm-view-node-children node))
+        (setq next (emacs-hmm-view--assign-y child child-start))
         (setq child-start next))
-      (let* ((first (car (mindmapper-view-node-children node)))
-             (last (car (last (mindmapper-view-node-children node))))
-             (top (mindmapper-view--connector-row first))
-             (bottom (mindmapper-view--connector-row last))
+      (let* ((first (car (emacs-hmm-view-node-children node)))
+             (last (car (last (emacs-hmm-view-node-children node))))
+             (top (emacs-hmm-view--connector-row first))
+             (bottom (emacs-hmm-view--connector-row last))
              (wanted (/ (+ top bottom) 2))
              )
-        (setf (mindmapper-view-node-y node)
+        (setf (emacs-hmm-view-node-y node)
               (max y (- wanted offset)))
-        (max next (+ (mindmapper-view-node-y node)
-                     (mindmapper-view-node-h node)
-                     mindmapper-view-line-spacing)))))))
+        (max next (+ (emacs-hmm-view-node-y node)
+                     (emacs-hmm-view-node-h node)
+                     emacs-hmm-view-line-spacing)))))))
 
-(defun mindmapper-view--grid-put (grid x y char &optional connector)
+(defun emacs-hmm-view--grid-put (grid x y char &optional connector)
   "Put CHAR at X, Y in GRID when in bounds.
 CHAR may be a character or a one-character string.  When CONNECTOR is
 non-nil, remember the cell for connector fontification."
@@ -4029,32 +4029,32 @@ non-nil, remember the cell for connector fontification."
              (< x (length (aref grid y))))
     (aset (aref grid y) x (if (characterp char) char (aref char 0)))
     (when connector
-      (push (cons x y) mindmapper-view--connector-cells))))
+      (push (cons x y) emacs-hmm-view--connector-cells))))
 
-(defun mindmapper-view--grid-hline (grid x1 x2 y char)
+(defun emacs-hmm-view--grid-hline (grid x1 x2 y char)
   "Draw CHARS from X1 to X2 at Y in GRID."
   (let ((x (min x1 x2))
         (end (max x1 x2)))
     (while (<= x end)
-      (mindmapper-view--grid-put grid x y char t)
+      (emacs-hmm-view--grid-put grid x y char t)
       (setq x (1+ x)))))
 
-(defun mindmapper-view--grid-vline (grid x y1 y2 char)
+(defun emacs-hmm-view--grid-vline (grid x y1 y2 char)
   "Draw CHARS from Y1 to Y2 at X in GRID."
   (let ((y (min y1 y2))
         (end (max y1 y2)))
     (while (<= y end)
-      (mindmapper-view--grid-put grid x y char t)
+      (emacs-hmm-view--grid-put grid x y char t)
       (setq y (1+ y)))))
 
-(defun mindmapper-view--connector-row (node)
+(defun emacs-hmm-view--connector-row (node)
   "Return the row where NODE's connector attaches.
 Every node attaches on its first label line, even when a link-count
 metadata line sits above the label or details sit below it."
-  (+ (mindmapper-view-node-y node)
-     (or (mindmapper-view-node-label-start node) 0)))
+  (+ (emacs-hmm-view-node-y node)
+     (or (emacs-hmm-view-node-label-start node) 0)))
 
-(defun mindmapper-view--connector-cell (left right up down)
+(defun emacs-hmm-view--connector-cell (left right up down)
   "Return the box-drawing character for a connector junction.
 LEFT, RIGHT, UP and DOWN say which arms the junction has."
   (cond
@@ -4073,70 +4073,70 @@ LEFT, RIGHT, UP and DOWN say which arms the junction has."
    ((or up down) "│")
    (t " ")))
 
-(defun mindmapper-view--draw-connectors (grid node)
+(defun emacs-hmm-view--draw-connectors (grid node)
   "Draw NODE's connectors into GRID."
-  (let ((children (mindmapper-view-node-children node)))
+  (let ((children (emacs-hmm-view-node-children node)))
     (when children
-      (let* ((pseudo (null (mindmapper-view-node-path node)))
-             (parent-x (mindmapper-view-node-x node))
-             (parent-w (mindmapper-view-node-w node))
-             (parent-y (mindmapper-view--connector-row node))
-             (mids (mapcar #'mindmapper-view--connector-row children))
+      (let* ((pseudo (null (emacs-hmm-view-node-path node)))
+             (parent-x (emacs-hmm-view-node-x node))
+             (parent-w (emacs-hmm-view-node-w node))
+             (parent-y (emacs-hmm-view--connector-row node))
+             (mids (mapcar #'emacs-hmm-view--connector-row children))
              (bottom (apply #'max mids)))
         (if pseudo
             (let* ((rail (+ parent-x parent-w -1))
                    (rail-bottom (max bottom
-                                     (+ (mindmapper-view-node-y node)
-                                        (mindmapper-view-node-h node) -1))))
+                                     (+ (emacs-hmm-view-node-y node)
+                                        (emacs-hmm-view-node-h node) -1))))
               ;; One rail down the breadcrumb, continuing below D to
               ;; branch each child in source order.
-              (mindmapper-view--grid-vline
-               grid rail (mindmapper-view-node-y node) rail-bottom "│")
+              (emacs-hmm-view--grid-vline
+               grid rail (emacs-hmm-view-node-y node) rail-bottom "│")
               (cl-loop for child in children
                        for mid in mids
-                       do (mindmapper-view--grid-hline
+                       do (emacs-hmm-view--grid-hline
                            grid (1+ rail)
-                           (1- (mindmapper-view-node-x child))
+                           (1- (emacs-hmm-view-node-x child))
                            mid "─")
-                       do (mindmapper-view--grid-put
+                       do (emacs-hmm-view--grid-put
                            grid rail mid
-                           (mindmapper-view--connector-cell
+                           (emacs-hmm-view--connector-cell
                             nil t
-                            (> mid (mindmapper-view-node-y node))
+                            (> mid (emacs-hmm-view-node-y node))
                             (< mid rail-bottom))
                            t)))
           (let* ((trunk (+ parent-x parent-w 2))
                  (top (apply #'min mids))
                  (bottom (apply #'max mids))
                  (line-index (max 0 (- parent-y
-                                       (mindmapper-view-node-y node))))
+                                       (emacs-hmm-view-node-y node))))
                  (connector-line (nth line-index
-                                      (mindmapper-view-node-lines node)))
+                                      (emacs-hmm-view-node-lines node)))
                  (connector-width
                   (min parent-w (string-width (or connector-line "")))))
-            (mindmapper-view--grid-vline grid trunk top bottom "│")
-            (mindmapper-view--grid-hline grid (+ parent-x connector-width)
+            (emacs-hmm-view--grid-vline grid trunk top bottom "│")
+            (emacs-hmm-view--grid-hline grid (+ parent-x connector-width)
                                         (1- trunk) parent-y "─")
             (cl-loop for child in children
                      for mid in mids
-                     do (mindmapper-view--grid-hline
-                         grid (1+ trunk) (1- (mindmapper-view-node-x child))
+                     do (emacs-hmm-view--grid-hline
+                         grid (1+ trunk) (1- (emacs-hmm-view-node-x child))
                          mid "─"))
             (dolist (row (delete-dups (cons parent-y (copy-sequence mids))))
-              (mindmapper-view--grid-put
+              (emacs-hmm-view--grid-put
                grid trunk row
-               (mindmapper-view--connector-cell
+               (emacs-hmm-view--connector-cell
                 (= row parent-y)
                 (memq row mids)
                 (> row top)
                 (< row bottom))
                t))))))))
 
-(defun mindmapper-view--draw-node (grid node)
+(defun emacs-hmm-view--draw-node (grid node)
   "Draw NODE's label into GRID."
-  (let ((x (mindmapper-view-node-x node))
-        (y (mindmapper-view-node-y node)))
-    (cl-loop for line in (mindmapper-view-node-lines node)
+  (let ((x (emacs-hmm-view-node-x node))
+        (y (emacs-hmm-view-node-y node)))
+    (cl-loop for line in (emacs-hmm-view-node-lines node)
              for row from y
              when (< row (length grid))
              do (let* ((grid-row (aref grid row))
@@ -4149,16 +4149,16 @@ LEFT, RIGHT, UP and DOWN say which arms the junction has."
                       (aset grid-row (+ start i)
                             (aref line (- (+ start i) x)))))))))
 
-(defun mindmapper-view--key-prefix-end (line)
+(defun emacs-hmm-view--key-prefix-end (line)
   "Return the end position of the key prefix in LINE, or nil.
 The key prefix is the non-empty text before the first separator
-matching `mindmapper-view-key-separator-regexp', with trailing
+matching `emacs-hmm-view-key-separator-regexp', with trailing
 whitespace excluded.  Only `A: B' and `A - B' forms with a non-empty
 value are accepted, so labels like \"a --\" or \"a || b\" are not colored.
 Labels containing brackets or parentheses are not treated as
 key/value labels."
   (unless (string-match-p "[][()]" line)
-    (let ((start (string-match mindmapper-view--key-separator-regexp line)))
+    (let ((start (string-match emacs-hmm-view--key-separator-regexp line)))
       (when start
         (let* ((end (match-end 0))
                (value (string-trim (substring line end)))
@@ -4180,20 +4180,20 @@ key/value labels."
                                sign-chars)))
                 pos))))))))
 
-(defun mindmapper-view--tag-offset (line)
+(defun emacs-hmm-view--tag-offset (line)
   "Return the start index of the tag face property in LINE, or nil."
   (let ((i 0)
         (len (length line))
         found)
     (while (and (< i len) (null found))
       (let ((face (get-text-property i 'face line)))
-        (if (or (eq face 'mindmapper-tag)
-                (and (listp face) (memq 'mindmapper-tag face)))
+        (if (or (eq face 'emacs-hmm-tag)
+                (and (listp face) (memq 'emacs-hmm-tag face)))
             (setq found i)
           (setq i (next-single-property-change i 'face line len)))))
     found))
 
-(defun mindmapper-view--row-offsets (grid)
+(defun emacs-hmm-view--row-offsets (grid)
   "Return start buffer positions for each row in GRID."
   (let ((offset 1)
         (offsets (make-vector (length grid) 1)))
@@ -4202,12 +4202,12 @@ key/value labels."
       (setq offset (+ offset (length (aref grid row)) 1)))
     offsets))
 
-(defun mindmapper-view--draw (nodes height active &optional centered)
+(defun emacs-hmm-view--draw (nodes height active &optional centered)
   "Draw NODES into the current buffer and activate ACTIVE.
 With CENTERED, pad the graph into a centered modal panel."
   (let* ((graph-width (max 1 (cl-loop for node in nodes
-                                      maximize (+ (mindmapper-view-node-x node)
-                                                  (mindmapper-view-node-w node)))))
+                                      maximize (+ (emacs-hmm-view-node-x node)
+                                                  (emacs-hmm-view-node-w node)))))
          (graph-height (max 1 height))
          (window (and centered (get-buffer-window (current-buffer) t)))
          (avail-width (if window (window-body-width window) 80))
@@ -4239,35 +4239,35 @@ With CENTERED, pad the graph into a centered modal panel."
          (todo-spans nil)
          (ranges (make-hash-table :test 'equal))
          (line-ranges (make-hash-table :test 'equal)))
-    (setq mindmapper-view--view-overflow
+    (setq emacs-hmm-view--view-overflow
           (and centered (cons (not fits-width) (not fits-height))))
     (when centered
-      (setq mindmapper-view--view-window-size
+      (setq emacs-hmm-view--view-window-size
             (and window (cons (window-body-width window)
                               (window-body-height window)))))
     (when (> pad-left 0)
       (dolist (node nodes)
-        (setf (mindmapper-view-node-x node)
-              (+ (mindmapper-view-node-x node) pad-left))))
+        (setf (emacs-hmm-view-node-x node)
+              (+ (emacs-hmm-view-node-x node) pad-left))))
     (when (> pad-top 0)
       (dolist (node nodes)
-        (setf (mindmapper-view-node-y node)
-              (+ (mindmapper-view-node-y node) pad-top))))
-    (setq mindmapper-view--connector-cells nil
-          mindmapper-view--visible-total
-          (length (cl-remove-if-not #'mindmapper-view-node-path nodes)))
+        (setf (emacs-hmm-view-node-y node)
+              (+ (emacs-hmm-view-node-y node) pad-top))))
+    (setq emacs-hmm-view--connector-cells nil
+          emacs-hmm-view--visible-total
+          (length (cl-remove-if-not #'emacs-hmm-view-node-path nodes)))
     (dolist (node nodes)
-      (mindmapper-view--draw-connectors grid node))
+      (emacs-hmm-view--draw-connectors grid node))
     (dolist (node nodes)
-      (mindmapper-view--draw-node grid node))
-    (setq offsets (mindmapper-view--row-offsets grid))
+      (emacs-hmm-view--draw-node grid node))
+    (setq offsets (emacs-hmm-view--row-offsets grid))
     (dolist (node nodes)
-      (let* ((path (mindmapper-view-node-path node))
-             (x (mindmapper-view-node-x node))
-             (y (mindmapper-view-node-y node))
-             (lines (mindmapper-view-node-lines node))
-             (label-h (mindmapper-view-node-label-h node))
-             (label-start (mindmapper-view-node-label-start node))
+      (let* ((path (emacs-hmm-view-node-path node))
+             (x (emacs-hmm-view-node-x node))
+             (y (emacs-hmm-view-node-y node))
+             (lines (emacs-hmm-view-node-lines node))
+             (label-h (emacs-hmm-view-node-label-h node))
+             (label-start (emacs-hmm-view-node-label-start node))
              (line-list
               (cl-loop for line in lines
                        for row from y
@@ -4278,18 +4278,18 @@ With CENTERED, pad the graph into a centered modal panel."
         (when path
           (puthash path line-list line-ranges)
           (puthash path (cons (car first) (cdr last)) ranges))
-        (let* ((node-labels (and path (mindmapper--path-labels path)))
-               (bookmark-entry (and path mindmapper--bookmarks
-                                    (gethash node-labels mindmapper--bookmarks)))
+        (let* ((node-labels (and path (emacs-hmm--path-labels path)))
+               (bookmark-entry (and path emacs-hmm--bookmarks
+                                    (gethash node-labels emacs-hmm--bookmarks)))
                (bookmarked (and path bookmark-entry
-                                (equal (mindmapper--bookmark-path
+                                (equal (emacs-hmm--bookmark-path
                                         node-labels bookmark-entry)
                                        path)))
                (face (cond
-                      (bookmarked 'mindmapper-view-bookmark)
-                      ((equal path (mindmapper-view--scope-root))
-                       'mindmapper-view-root)
-                      (t 'mindmapper-view-node))))
+                      (bookmarked 'emacs-hmm-view-bookmark)
+                      ((equal path (emacs-hmm-view--scope-root))
+                       'emacs-hmm-view-root)
+                      (t 'emacs-hmm-view-node))))
           (cl-loop for range in line-list
                    for index from 0
                    do (push (list (car range) (cdr range) path
@@ -4297,43 +4297,43 @@ With CENTERED, pad the graph into a centered modal panel."
                                    ((< index label-start)
                                     face)
                                    ((>= index (+ label-start label-h))
-                                    'mindmapper-view-detail)
+                                    'emacs-hmm-view-detail)
                                    ((and (null path)
                                          (string= "│"
                                                   (string-trim
                                          (nth index lines))))
-                                    'mindmapper-view-connector)
+                                    'emacs-hmm-view-connector)
                                    (t face)))
                             spans))
           (when path
             (cl-loop for line in lines
                      for range in line-list
-                     for offset = (mindmapper-view--tag-offset line)
+                     for offset = (emacs-hmm-view--tag-offset line)
                      when offset
                      do (push (list (+ (car range) offset)
                                     (cdr range)
                                     path)
                               tag-spans)))
-          (when (and path (mindmapper-view-node-todo node))
-            (let* ((todo (mindmapper-view-node-todo node))
+          (when (and path (emacs-hmm-view-node-todo node))
+            (let* ((todo (emacs-hmm-view-node-todo node))
                    (line (nth label-start lines))
                    (offset (or (string-match (regexp-quote todo) line) 0))
                    (start (+ (aref offsets (+ y label-start)) x offset)))
               (push (list start (+ start (length todo)) path
                           (if (equal todo "DONE")
-                              'mindmapper-view-done
-                            'mindmapper-view-todo))
+                              'emacs-hmm-view-done
+                            'emacs-hmm-view-todo))
                     todo-spans)))
         (when path
           (let* ((label-lines (cl-subseq lines label-start
                                          (+ label-start (max 1 label-h))))
                  (separator-line
-                  (and (mindmapper-view--key-prefix-end
-                        (mindmapper-view-node-label node))
-                       (cl-position-if #'mindmapper-view--key-prefix-end
+                  (and (emacs-hmm-view--key-prefix-end
+                        (emacs-hmm-view-node-label node))
+                       (cl-position-if #'emacs-hmm-view--key-prefix-end
                                        label-lines))))
           (when separator-line
-            (let ((key-end (mindmapper-view--key-prefix-end
+            (let ((key-end (emacs-hmm-view--key-prefix-end
                             (nth separator-line label-lines))))
               (cl-loop for line in label-lines
                        for row from (+ y label-start)
@@ -4346,9 +4346,9 @@ With CENTERED, pad the graph into a centered modal panel."
                            ((= index separator-line)
                             (push (cons start (+ start key-end))
                                   key-spans)))))))))))
-    (mapc #'delete-overlay mindmapper-view--overlays)
-    (setq mindmapper-view--overlays nil
-          mindmapper-view--overlay nil)
+    (mapc #'delete-overlay emacs-hmm-view--overlays)
+    (setq emacs-hmm-view--overlays nil
+          emacs-hmm-view--overlay nil)
     (let ((inhibit-read-only t))
       (erase-buffer)
       (insert (mapconcat (lambda (row) (concat (aref grid row)))
@@ -4358,55 +4358,55 @@ With CENTERED, pad the graph into a centered modal panel."
         (put-text-property (nth 0 span) (nth 1 span)
                            'face (nth 3 span))
         (put-text-property (nth 0 span) (nth 1 span)
-                           'mindmapper-view-path (nth 2 span))
+                           'emacs-hmm-view-path (nth 2 span))
         (put-text-property (nth 0 span) (nth 1 span)
-                           'mindmapper-path (nth 2 span)))
-      (dolist (cell mindmapper-view--connector-cells)
+                           'emacs-hmm-path (nth 2 span)))
+      (dolist (cell emacs-hmm-view--connector-cells)
         (let ((pos (+ (aref offsets (cdr cell)) (car cell))))
-          (unless (get-text-property pos 'mindmapper-view-path)
+          (unless (get-text-property pos 'emacs-hmm-view-path)
             (put-text-property pos (1+ pos)
-                               'face 'mindmapper-view-connector))))
+                               'face 'emacs-hmm-view-connector))))
       (dolist (span key-spans)
         (let ((base (get-text-property (car span) 'face)))
           (put-text-property
            (car span) (cdr span) 'face
-           (cons 'mindmapper-view-key
+           (cons 'emacs-hmm-view-key
                  (if (listp base) base (list base))))))
       (dolist (span tag-spans)
         (let ((base (get-text-property (nth 0 span) 'face)))
           (put-text-property
            (nth 0 span) (nth 1 span) 'face
-           (cons 'mindmapper-tag
+           (cons 'emacs-hmm-tag
                  (if (listp base) base (list base))))))
       (dolist (span todo-spans)
         (put-text-property (nth 0 span) (nth 1 span)
                            'face (nth 3 span))))
-    (setq mindmapper-view--ranges ranges
-          mindmapper-view--line-ranges line-ranges
-          mindmapper-view--nodes nodes
-          mindmapper-view--order (sort (cl-remove-if-not
-                                       #'mindmapper-view-node-path
+    (setq emacs-hmm-view--ranges ranges
+          emacs-hmm-view--line-ranges line-ranges
+          emacs-hmm-view--nodes nodes
+          emacs-hmm-view--order (sort (cl-remove-if-not
+                                       #'emacs-hmm-view-node-path
                                        (copy-sequence nodes))
                                       (lambda (a b)
-                                        (if (= (mindmapper-view-node-y a)
-                                               (mindmapper-view-node-y b))
-                                            (< (mindmapper-view-node-x a)
-                                               (mindmapper-view-node-x b))
-                                          (< (mindmapper-view-node-y a)
-                                             (mindmapper-view-node-y b))))))
-    (let* ((scope-root (mindmapper-view--scope-root))
+                                        (if (= (emacs-hmm-view-node-y a)
+                                               (emacs-hmm-view-node-y b))
+                                            (< (emacs-hmm-view-node-x a)
+                                               (emacs-hmm-view-node-x b))
+                                          (< (emacs-hmm-view-node-y a)
+                                             (emacs-hmm-view-node-y b))))))
+    (let* ((scope-root (emacs-hmm-view--scope-root))
            (path (or (and active (gethash active ranges) active)
                      (and (gethash scope-root ranges) scope-root)
-                     (mindmapper-view-node-path (car nodes)))))
-      (setq mindmapper-view--active path)
-      (mindmapper-view--apply-active path)
+                     (emacs-hmm-view-node-path (car nodes)))))
+      (setq emacs-hmm-view--active path)
+      (emacs-hmm-view--apply-active path)
       (let ((range (gethash path ranges)))
         (goto-char (car range))
-        (when mindmapper-view-center-selected
-          (mindmapper-view--center)))))
-  (setq header-line-format (mindmapper-view--header)))
+        (when emacs-hmm-view-center-selected
+          (emacs-hmm-view--center)))))
+  (setq header-line-format (emacs-hmm-view--header)))
 
-(defun mindmapper-view--path-lessp (a b)
+(defun emacs-hmm-view--path-lessp (a b)
   "Return non-nil when path A comes before path B in document order."
   (let ((a (cdr a))
         (b (cdr b)))
@@ -4418,101 +4418,101 @@ With CENTERED, pad the graph into a centered modal panel."
      ((null b) nil)
      (t (< (car a) (car b))))))
 
-(defun mindmapper-view--redraw-freeform (&optional keep-path)
+(defun emacs-hmm-view--redraw-freeform (&optional keep-path)
   "Redraw only the marked subtrees, keeping KEEP-PATH active if possible."
-  (setq mindmapper-view--truncated nil)
-  (let* ((active (or keep-path mindmapper-view--active
-                     (mindmapper-view--scope-root)))
-         (mindmapper-view--build-active active)
-         (paths (sort (mindmapper-view--scoped-marked-paths)
-                      #'mindmapper-view--path-lessp))
-         (mindmapper-view--only-marked t)
-         (roots (let ((mindmapper-view--node-budget
-                       mindmapper-view-max-expanded-nodes))
+  (setq emacs-hmm-view--truncated nil)
+  (let* ((active (or keep-path emacs-hmm-view--active
+                     (emacs-hmm-view--scope-root)))
+         (emacs-hmm-view--build-active active)
+         (paths (sort (emacs-hmm-view--scoped-marked-paths)
+                      #'emacs-hmm-view--path-lessp))
+         (emacs-hmm-view--only-marked t)
+         (roots (let ((emacs-hmm-view--node-budget
+                       emacs-hmm-view-max-expanded-nodes))
                   (delq nil
                         (cl-loop for path in paths
                                  for node = (ignore-errors
-                                              (mindmapper--node-at path))
+                                              (emacs-hmm--node-at path))
                                  when node
-                                 collect (mindmapper-view--build
+                                 collect (emacs-hmm-view--build
                                           node path)))))
          (height 0))
     (dolist (root roots)
-      (mindmapper-view--assign-x root 0)
-      (setq height (mindmapper-view--assign-y root height)))
-    (mindmapper-view--draw (cl-mapcan #'mindmapper-view--flatten roots)
-                          height active mindmapper-view-center-view)))
+      (emacs-hmm-view--assign-x root 0)
+      (setq height (emacs-hmm-view--assign-y root height)))
+    (emacs-hmm-view--draw (cl-mapcan #'emacs-hmm-view--flatten roots)
+                          height active emacs-hmm-view-center-view)))
 
-(defun mindmapper-view--redraw-link (&optional keep-path active)
+(defun emacs-hmm-view--redraw-link (&optional keep-path active)
   "Redraw the link graph rooted at the link-view node.
 KEEP-PATH is used when there is no explicit link-view root; ACTIVE is
 the node to highlight and to show details for."
-  (setq mindmapper-view--truncated nil)
-  (let* ((path (or mindmapper-view--link-view keep-path))
+  (setq emacs-hmm-view--truncated nil)
+  (let* ((path (or emacs-hmm-view--link-view keep-path))
          (active (or active path))
-         (node (ignore-errors (mindmapper--node-at path))))
+         (node (ignore-errors (emacs-hmm--node-at path))))
     (if (null node)
         (progn
-          (setq mindmapper-view--link-view nil)
-          (mindmapper-view--redraw nil))
-      (let* ((mindmapper-view--build-active active)
-             (labels (mindmapper--path-labels path))
-             (mindmapper-view--node-budget
-              mindmapper-view-max-expanded-nodes)
-             (root (mindmapper-view--build node path t))
+          (setq emacs-hmm-view--link-view nil)
+          (emacs-hmm-view--redraw nil))
+      (let* ((emacs-hmm-view--build-active active)
+             (labels (emacs-hmm--path-labels path))
+             (emacs-hmm-view--node-budget
+              emacs-hmm-view-max-expanded-nodes)
+             (root (emacs-hmm-view--build node path t))
              (children nil))
-        (dolist (other (mindmapper--node-links labels))
+        (dolist (other (emacs-hmm--node-links labels))
           (let ((other-path (ignore-errors
-                              (mindmapper--path-for-labels other))))
+                              (emacs-hmm--path-for-labels other))))
             (when (and other-path
                        (not (equal other-path path))
-                       (mindmapper-view--in-scope-p other-path))
+                       (emacs-hmm-view--in-scope-p other-path))
               (let ((other-node (ignore-errors
-                                  (mindmapper--node-at other-path))))
+                                  (emacs-hmm--node-at other-path))))
                 (when other-node
-                  (let ((child (mindmapper-view--build
+                  (let ((child (emacs-hmm-view--build
                                 other-node other-path t)))
                     (when child
                       (push child children))))))))
-        (setf (mindmapper-view-node-children root) (nreverse children))
-        (setq mindmapper-view--link-view path)
-        (mindmapper-view--assign-x root 0)
-        (let ((height (mindmapper-view--assign-y root 0)))
-          (mindmapper-view--draw (mindmapper-view--flatten root) height active
-                                 mindmapper-view-center-view))))))
-(defun mindmapper-view--graph-width (root)
+        (setf (emacs-hmm-view-node-children root) (nreverse children))
+        (setq emacs-hmm-view--link-view path)
+        (emacs-hmm-view--assign-x root 0)
+        (let ((height (emacs-hmm-view--assign-y root 0)))
+          (emacs-hmm-view--draw (emacs-hmm-view--flatten root) height active
+                                 emacs-hmm-view-center-view))))))
+(defun emacs-hmm-view--graph-width (root)
   "Assign x positions under ROOT and return the rendered width."
-  (mindmapper-view--assign-x root 0)
-  (cl-loop for node in (mindmapper-view--flatten root)
-           maximize (+ (mindmapper-view-node-x node)
-                       (mindmapper-view-node-w node))))
+  (emacs-hmm-view--assign-x root 0)
+  (cl-loop for node in (emacs-hmm-view--flatten root)
+           maximize (+ (emacs-hmm-view-node-x node)
+                       (emacs-hmm-view-node-w node))))
 
-(defun mindmapper-view--breadcrumb-tree (path)
+(defun emacs-hmm-view--breadcrumb-tree (path)
   "Return a display root that summarises PATH's ancestors as one node.
 The pseudo parent keeps every child of the real parent, so PATH's
 siblings remain visible next to the active node."
-  (let* ((scope (mindmapper-view--scope-root))
+  (let* ((scope (emacs-hmm-view--scope-root))
          (labels (nthcdr (1- (length scope))
-                         (mindmapper--path-labels path)))
+                         (emacs-hmm--path-labels path)))
          (parent-path (butlast path))
-         (parent (ignore-errors (mindmapper--node-at parent-path)))
+         (parent (ignore-errors (emacs-hmm--node-at parent-path)))
          (crumb (mapconcat (lambda (label)
-                             (mindmapper-view--strip-emoji label))
+                             (emacs-hmm-view--strip-emoji label))
                            (butlast labels) " > "))
          (lines nil)
          (children
           (if parent
-              (mindmapper-view--build-children
-               (mindmapper-node-children parent) parent-path)
-            (let ((layout (mindmapper-view--build
-                           (mindmapper--node-at path) path)))
+              (emacs-hmm-view--build-children
+               (emacs-hmm-node-children parent) parent-path)
+            (let ((layout (emacs-hmm-view--build
+                           (emacs-hmm--node-at path) path)))
               (when layout (list layout))))))
     (dolist (label (butlast labels))
       (when lines
         (push "" lines))
-      (let ((clean (mindmapper-view--strip-emoji label)))
-        (dolist (line (or (mindmapper--wrap-text
-                           clean mindmapper-view-max-label-width)
+      (let ((clean (emacs-hmm-view--strip-emoji label)))
+        (dolist (line (or (emacs-hmm--wrap-text
+                           clean emacs-hmm-view-max-label-width)
                           (list clean)))
           (push line lines))))
     (setq lines (nreverse lines))
@@ -4526,7 +4526,7 @@ siblings remain visible next to the active node."
                               line
                               " "))
                     lines)))
-    (mindmapper-view-node-create
+    (emacs-hmm-view-node-create
      :path nil
      :label crumb
      :lines lines
@@ -4536,72 +4536,72 @@ siblings remain visible next to the active node."
      :label-start 0
      :children children)))
 
-(defun mindmapper-view--assign-y-breadcrumb (root)
+(defun emacs-hmm-view--assign-y-breadcrumb (root)
   "Assign ROOT and its children with the first child on D's row.
 Children keep their source order and stack downward, so the breadcrumb
 rail is never crossed by sibling branches."
-  (setf (mindmapper-view-node-y root) 0)
-  (let ((next (1- (max 1 (mindmapper-view-node-h root)))))
-    (dolist (child (mindmapper-view-node-children root))
-      (setq next (mindmapper-view--assign-y child next)))
-    (max next (mindmapper-view-node-h root))))
+  (setf (emacs-hmm-view-node-y root) 0)
+  (let ((next (1- (max 1 (emacs-hmm-view-node-h root)))))
+    (dolist (child (emacs-hmm-view-node-children root))
+      (setq next (emacs-hmm-view--assign-y child next)))
+    (max next (emacs-hmm-view-node-h root))))
 
-(defun mindmapper-view--redraw (&optional keep-path)
+(defun emacs-hmm-view--redraw (&optional keep-path)
   "Redraw the horizontal view, keeping KEEP-PATH active when possible."
-  (unless mindmapper--tree
+  (unless emacs-hmm--tree
     (user-error "No mind map loaded"))
-  (setq mindmapper-view--truncated nil)
+  (setq emacs-hmm-view--truncated nil)
   (cond
-   (mindmapper-view--link-view
-    (mindmapper-view--redraw-link nil mindmapper-view--active))
-   ((and mindmapper-view--freeform
-         (mindmapper-view--scoped-marked-paths))
-    (mindmapper-view--redraw-freeform keep-path))
+   (emacs-hmm-view--link-view
+    (emacs-hmm-view--redraw-link nil emacs-hmm-view--active))
+   ((and emacs-hmm-view--freeform
+         (emacs-hmm-view--scoped-marked-paths))
+    (emacs-hmm-view--redraw-freeform keep-path))
    (t
-    (when (and mindmapper-view--freeform
-               (null (mindmapper-view--scoped-marked-paths)))
-      (setq mindmapper-view--freeform nil))
-    (let* ((scope (mindmapper-view--scope-root))
+    (when (and emacs-hmm-view--freeform
+               (null (emacs-hmm-view--scoped-marked-paths)))
+      (setq emacs-hmm-view--freeform nil))
+    (let* ((scope (emacs-hmm-view--scope-root))
            (active (or (and keep-path
-                            (mindmapper-view--in-scope-p keep-path)
+                            (emacs-hmm-view--in-scope-p keep-path)
                             (ignore-errors
-                              (mindmapper--node-at keep-path) t)
+                              (emacs-hmm--node-at keep-path) t)
                             keep-path)
-                       (and mindmapper-view--active
-                            (mindmapper-view--in-scope-p mindmapper-view--active)
+                       (and emacs-hmm-view--active
+                            (emacs-hmm-view--in-scope-p emacs-hmm-view--active)
                             (ignore-errors
-                              (mindmapper--node-at mindmapper-view--active) t)
-                            mindmapper-view--active)
+                              (emacs-hmm--node-at emacs-hmm-view--active) t)
+                            emacs-hmm-view--active)
                        scope))
-           (mindmapper-view--build-active active)
-           (root (let ((mindmapper-view--node-budget
-                        mindmapper-view-max-expanded-nodes))
-                   (mindmapper-view--build (mindmapper--node-at scope) scope)))
+           (emacs-hmm-view--build-active active)
+           (root (let ((emacs-hmm-view--node-budget
+                        emacs-hmm-view-max-expanded-nodes))
+                   (emacs-hmm-view--build (emacs-hmm--node-at scope) scope)))
            (window (get-buffer-window (current-buffer) t))
            (avail-width (if window (window-body-width window) 80)))
-      (mindmapper-view--assign-x root 0)
-      (when (and mindmapper-view-breadcrumb-parent
+      (emacs-hmm-view--assign-x root 0)
+      (when (and emacs-hmm-view-breadcrumb-parent
                  (not (equal active scope))
-                 (> (mindmapper-view--graph-width root) avail-width))
-        (let ((mindmapper-view--node-budget
-               mindmapper-view-max-expanded-nodes))
-          (setq root (mindmapper-view--breadcrumb-tree active))))
-      (mindmapper-view--assign-x root 0)
-      (let* ((nodes (mindmapper-view--flatten root))
-             (height (if (null (mindmapper-view-node-path root))
-                         (mindmapper-view--assign-y-breadcrumb root)
-                       (mindmapper-view--assign-y root 0))))
-        (mindmapper-view--draw nodes height active
-                              mindmapper-view-center-view))))))
+                 (> (emacs-hmm-view--graph-width root) avail-width))
+        (let ((emacs-hmm-view--node-budget
+               emacs-hmm-view-max-expanded-nodes))
+          (setq root (emacs-hmm-view--breadcrumb-tree active))))
+      (emacs-hmm-view--assign-x root 0)
+      (let* ((nodes (emacs-hmm-view--flatten root))
+             (height (if (null (emacs-hmm-view-node-path root))
+                         (emacs-hmm-view--assign-y-breadcrumb root)
+                       (emacs-hmm-view--assign-y root 0))))
+        (emacs-hmm-view--draw nodes height active
+                              emacs-hmm-view-center-view))))))
 
-(defun mindmapper-view--center ()
+(defun emacs-hmm-view--center ()
   "Centre the active node in its window, horizontally and vertically."
   (interactive)
   (when-let* ((window (get-buffer-window (current-buffer) t)))
-    (let* ((overflow mindmapper-view--view-overflow)
-           (scroll-x (or (not mindmapper-view-center-view)
+    (let* ((overflow emacs-hmm-view--view-overflow)
+           (scroll-x (or (not emacs-hmm-view-center-view)
                          (car overflow)))
-           (scroll-y (or (not mindmapper-view-center-view)
+           (scroll-y (or (not emacs-hmm-view-center-view)
                          (cdr overflow)))
            (column (current-column))
            (width (window-body-width window))
@@ -4612,558 +4612,558 @@ rail is never crossed by sibling branches."
         (with-selected-window window
           (recenter))))))
 
-(defun mindmapper-view-toggle-detail-view ()
+(defun emacs-hmm-view-toggle-detail-view ()
   "Toggle inline details in the horizontal view."
   (interactive)
-  (setq-local mindmapper-view-detail-view
-              (not mindmapper-view-detail-view))
-  (mindmapper-view--redraw mindmapper-view--active)
+  (setq-local emacs-hmm-view-detail-view
+              (not emacs-hmm-view-detail-view))
+  (emacs-hmm-view--redraw emacs-hmm-view--active)
   (message "Inline details %s"
-           (if mindmapper-view-detail-view "shown" "hidden")))
+           (if emacs-hmm-view-detail-view "shown" "hidden")))
 
-(defun mindmapper-view-toggle-detail-current ()
+(defun emacs-hmm-view-toggle-detail-current ()
   "Toggle whether inline details are shown only for the active node."
   (interactive)
-  (setq-local mindmapper-view-detail-current-only
-              (not mindmapper-view-detail-current-only))
-  (mindmapper-view--redraw mindmapper-view--active)
+  (setq-local emacs-hmm-view-detail-current-only
+              (not emacs-hmm-view-detail-current-only))
+  (emacs-hmm-view--redraw emacs-hmm-view--active)
   (message "Details %s"
-           (if mindmapper-view-detail-current-only
+           (if emacs-hmm-view-detail-current-only
                "shown for the active node only"
              "shown for every node")))
 
-(defun mindmapper-view--recenter-view ()
+(defun emacs-hmm-view--recenter-view ()
   "Redraw a padded view when its window changes size."
-  (when (and mindmapper-view-center-view
+  (when (and emacs-hmm-view-center-view
              (get-buffer-window (current-buffer) t))
     (let* ((window (get-buffer-window (current-buffer) t))
            (size (cons (window-body-width window)
                        (window-body-height window))))
-      (unless (equal size mindmapper-view--view-window-size)
-        (mindmapper-view--redraw mindmapper-view--active)))))
+      (unless (equal size emacs-hmm-view--view-window-size)
+        (emacs-hmm-view--redraw emacs-hmm-view--active)))))
 
-(defun mindmapper-view--header ()
+(defun emacs-hmm-view--header ()
   "Return the header line for the horizontal view."
-  (let* ((path mindmapper-view--active)
+  (let* ((path emacs-hmm-view--active)
          (scope-node (ignore-errors
-                       (mindmapper--node-at (mindmapper-view--scope-root))))
+                       (emacs-hmm--node-at (emacs-hmm-view--scope-root))))
          (total (if scope-node
-                    (mindmapper-view--node-count scope-node)
-                  (mindmapper-view--node-count mindmapper--tree))))
+                    (emacs-hmm-view--node-count scope-node)
+                  (emacs-hmm-view--node-count emacs-hmm--tree))))
     (format " %s    %d/%d nodes · horizontal%s"
             (if path
-                (mindmapper-view--strip-emoji (mindmapper--breadcrumb path))
+                (emacs-hmm-view--strip-emoji (emacs-hmm--breadcrumb path))
               "—")
-            mindmapper-view--visible-total
+            emacs-hmm-view--visible-total
             total
             (concat
-             (if (and path (gethash path mindmapper--collapsed))
+             (if (and path (gethash path emacs-hmm--collapsed))
                  " · folded"
                "")
-             (if mindmapper-view--freeform
+             (if emacs-hmm-view--freeform
                  " · freeform"
                "")
-             (if mindmapper-view-detail-view
+             (if emacs-hmm-view-detail-view
                  " · details"
                " · details hidden")
-             (if mindmapper-view--link-view
+             (if emacs-hmm-view--link-view
                  " · link graph"
                "")
-             (if mindmapper-view--narrow-path
+             (if emacs-hmm-view--narrow-path
                  " · narrowed"
                "")
-             (if mindmapper-view--truncated
+             (if emacs-hmm-view--truncated
                  " · limited"
                "")))))
 
-(defun mindmapper-view--path-at-point ()
+(defun emacs-hmm-view--path-at-point ()
   "Return the node path at point in the horizontal view."
-  (or (get-text-property (point) 'mindmapper-view-path)
+  (or (get-text-property (point) 'emacs-hmm-view-path)
       (and (> (point) (point-min))
-           (get-text-property (1- (point)) 'mindmapper-view-path))))
+           (get-text-property (1- (point)) 'emacs-hmm-view-path))))
 
-(defun mindmapper-view--apply-active (path)
+(defun emacs-hmm-view--apply-active (path)
   "Highlight only PATH's label text, one overlay per rendered line."
-  (mapc #'delete-overlay mindmapper-view--overlays)
-  (setq mindmapper-view--overlays nil
-        mindmapper-view--overlay nil)
-  (dolist (range (gethash path mindmapper-view--line-ranges))
+  (mapc #'delete-overlay emacs-hmm-view--overlays)
+  (setq emacs-hmm-view--overlays nil
+        emacs-hmm-view--overlay nil)
+  (dolist (range (gethash path emacs-hmm-view--line-ranges))
     (let ((overlay (make-overlay (car range) (cdr range))))
-      (overlay-put overlay 'face 'mindmapper-view-active)
+      (overlay-put overlay 'face 'emacs-hmm-view-active)
       (overlay-put overlay 'priority 2)
-      (push overlay mindmapper-view--overlays)
-      (unless mindmapper-view--overlay
-        (setq mindmapper-view--overlay overlay))))
-  (setq mindmapper-view--overlays (nreverse mindmapper-view--overlays)))
+      (push overlay emacs-hmm-view--overlays)
+      (unless emacs-hmm-view--overlay
+        (setq emacs-hmm-view--overlay overlay))))
+  (setq emacs-hmm-view--overlays (nreverse emacs-hmm-view--overlays)))
 
-(defun mindmapper-view--inline-detail-p (path)
+(defun emacs-hmm-view--inline-detail-p (path)
   "Return non-nil when PATH displays inline detail text."
-  (and mindmapper-view-detail-view
-       mindmapper-view-detail-current-only
-       mindmapper--details
+  (and emacs-hmm-view-detail-view
+       emacs-hmm-view-detail-current-only
+       emacs-hmm--details
        path
-       (let* ((node (ignore-errors (mindmapper--node-at path)))
+       (let* ((node (ignore-errors (emacs-hmm--node-at path)))
               (detail (and node
-                           (gethash (mindmapper--path-labels path)
-                                    mindmapper--details))))
+                           (gethash (emacs-hmm--path-labels path)
+                                    emacs-hmm--details))))
          (and node
               detail
-              (not (mindmapper--code-block-language
-                    (mindmapper-node-label node)))
+              (not (emacs-hmm--code-block-language
+                    (emacs-hmm-node-label node)))
               (not (string-empty-p (string-trim detail)))))))
 
-(defun mindmapper-view--update-overlay ()
+(defun emacs-hmm-view--update-overlay ()
   "Move the active-node overlay to the node at point."
-  (mindmapper-view--ensure-point-on-node)
-  (let ((path (mindmapper-view--path-at-point)))
-    (when (and path (not (equal path mindmapper-view--active)))
-      (let ((old mindmapper-view--active))
-        (setq mindmapper-view--active path)
-        (mindmapper-view--apply-active path)
-        (setq header-line-format (mindmapper-view--header))
-        (when (and mindmapper-view-detail-view
-                   mindmapper-view-detail-current-only
-                   (or (mindmapper-view--inline-detail-p old)
-                       (mindmapper-view--inline-detail-p path)))
-          (if mindmapper-view--link-view
-              (mindmapper-view--redraw-link mindmapper-view--link-view path)
-            (mindmapper-view--redraw path))))
-      (when mindmapper-view-center-selected
-        (mindmapper-view--center)))))
+  (emacs-hmm-view--ensure-point-on-node)
+  (let ((path (emacs-hmm-view--path-at-point)))
+    (when (and path (not (equal path emacs-hmm-view--active)))
+      (let ((old emacs-hmm-view--active))
+        (setq emacs-hmm-view--active path)
+        (emacs-hmm-view--apply-active path)
+        (setq header-line-format (emacs-hmm-view--header))
+        (when (and emacs-hmm-view-detail-view
+                   emacs-hmm-view-detail-current-only
+                   (or (emacs-hmm-view--inline-detail-p old)
+                       (emacs-hmm-view--inline-detail-p path)))
+          (if emacs-hmm-view--link-view
+              (emacs-hmm-view--redraw-link emacs-hmm-view--link-view path)
+            (emacs-hmm-view--redraw path))))
+      (when emacs-hmm-view-center-selected
+        (emacs-hmm-view--center)))))
 
-(defun mindmapper-view--sync-from-source-point (&rest _ignore)
+(defun emacs-hmm-view--sync-from-source-point (&rest _ignore)
   "Focus the source Org heading at point when switching to this view."
-  (when (and (buffer-live-p mindmapper--source)
-             (mindmapper--structured-source-p mindmapper--source)
-             (not mindmapper-view--link-view)
-             (not mindmapper-view--freeform))
-    (let ((source-point (with-current-buffer mindmapper--source
+  (when (and (buffer-live-p emacs-hmm--source)
+             (emacs-hmm--structured-source-p emacs-hmm--source)
+             (not emacs-hmm-view--link-view)
+             (not emacs-hmm-view--freeform))
+    (let ((source-point (with-current-buffer emacs-hmm--source
                           (point)))
-          (modified (with-current-buffer mindmapper--source
+          (modified (with-current-buffer emacs-hmm--source
                       (buffer-modified-p))))
       (when modified
-        (mindmapper-view--maybe-save-source mindmapper--source))
+        (emacs-hmm-view--maybe-save-source emacs-hmm--source))
       ;; The common case: the source buffer has not changed and point
       ;; is exactly where it was.  Skip the full source scan entirely.
       (unless (and (not modified)
                    (equal source-point
-                          mindmapper-view--last-source-point))
-        (let ((path (with-current-buffer mindmapper--source
-                      (mindmapper--org-point-path))))
-          (setq mindmapper-view--last-source-point source-point)
+                          emacs-hmm-view--last-source-point))
+        (let ((path (with-current-buffer emacs-hmm--source
+                      (emacs-hmm--org-point-path))))
+          (setq emacs-hmm-view--last-source-point source-point)
           ;; Edits before source point shift its integer position even
           ;; though it is still on the same heading.  Compare heading
           ;; paths, not raw buffer positions.
-          (unless (equal path mindmapper-view--last-source-path)
-            (setq mindmapper-view--last-source-path path)
+          (unless (equal path emacs-hmm-view--last-source-path)
+            (setq emacs-hmm-view--last-source-path path)
             (when (and path
-                       (ignore-errors (mindmapper--node-at path) t)
-                       (mindmapper-view--in-scope-p path)
-                       (not (equal path mindmapper-view--active)))
-              (setq mindmapper-view--active path
-                    mindmapper--collapsed (make-hash-table :test 'equal)
-                    mindmapper-view--focus-canonical path)
-              (mindmapper--focus-path path)
-              (mindmapper-view--redraw path)
-              (mindmapper-view--goto-path path))))))))
+                       (ignore-errors (emacs-hmm--node-at path) t)
+                       (emacs-hmm-view--in-scope-p path)
+                       (not (equal path emacs-hmm-view--active)))
+              (setq emacs-hmm-view--active path
+                    emacs-hmm--collapsed (make-hash-table :test 'equal)
+                    emacs-hmm-view--focus-canonical path)
+              (emacs-hmm--focus-path path)
+              (emacs-hmm-view--redraw path)
+              (emacs-hmm-view--goto-path path))))))))
 
-(defun mindmapper-view--maybe-save-source (source)
+(defun emacs-hmm-view--maybe-save-source (source)
   "Save modified Org SOURCE buffer when autosave-on-switch is enabled."
-  (when (and mindmapper-view-autosave-on-switch
+  (when (and emacs-hmm-view-autosave-on-switch
              (buffer-live-p source)
              (buffer-modified-p source)
              (buffer-file-name source)
-             (mindmapper--structured-source-p source))
+             (emacs-hmm--structured-source-p source))
     (with-current-buffer source (save-excursion
       (save-buffer)))))
 
-(defun mindmapper-view--ensure-point-on-node ()
+(defun emacs-hmm-view--ensure-point-on-node ()
   "Move point onto a node when it is in padding or other non-node text."
-  (unless (mindmapper-view--path-at-point)
-    (let* ((active (or mindmapper-view--active
-                       (mindmapper-view--scope-root)))
-           (range (or (gethash active mindmapper-view--ranges)
-                      (gethash (mindmapper-view--scope-root)
-                               mindmapper-view--ranges)
-                      (let ((first (car mindmapper-view--order)))
+  (unless (emacs-hmm-view--path-at-point)
+    (let* ((active (or emacs-hmm-view--active
+                       (emacs-hmm-view--scope-root)))
+           (range (or (gethash active emacs-hmm-view--ranges)
+                      (gethash (emacs-hmm-view--scope-root)
+                               emacs-hmm-view--ranges)
+                      (let ((first (car emacs-hmm-view--order)))
                         (and first
-                             (gethash (mindmapper-view-node-path first)
-                                      mindmapper-view--ranges))))))
+                             (gethash (emacs-hmm-view-node-path first)
+                                      emacs-hmm-view--ranges))))))
       (when range
         (goto-char (car range))))))
 
-(defun mindmapper-view--auto-expand-child (path)
+(defun emacs-hmm-view--auto-expand-child (path)
   "Focus PATH's branch when auto-expansion is enabled.
 Open PATH's immediate children and fold sibling branches, so only the
 active path is open.  Return non-nil only when visible branches changed."
-  (when (and mindmapper-view-auto-expand-child
-             (not (equal path mindmapper-view--active)))
+  (when (and emacs-hmm-view-auto-expand-child
+             (not (equal path emacs-hmm-view--active)))
     (let ((changed
-           (if mindmapper-view--focus-canonical
-               (mindmapper-view--refocus
-                mindmapper-view--focus-canonical path)
-             (mindmapper--focus-path path)
+           (if emacs-hmm-view--focus-canonical
+               (emacs-hmm-view--refocus
+                emacs-hmm-view--focus-canonical path)
+             (emacs-hmm--focus-path path)
              t)))
-      (setq mindmapper-view--focus-canonical path)
+      (setq emacs-hmm-view--focus-canonical path)
       changed)))
 
-(defun mindmapper-view--goto-path (path &optional no-center)
+(defun emacs-hmm-view--goto-path (path &optional no-center)
   "Move point to PATH and make it active.
-When `mindmapper-view-auto-expand-child' is non-nil, a folded target is
+When `emacs-hmm-view-auto-expand-child' is non-nil, a folded target is
 expanded one level first."
-  (unless (mindmapper-view--in-scope-p path)
+  (unless (emacs-hmm-view--in-scope-p path)
     (user-error "Node is outside the narrowed subtree"))
-  (unless mindmapper-view--link-view
-    (when (mindmapper-view--auto-expand-child path)
-      (mindmapper-view--redraw path)))
-  (when (and mindmapper-view-detail-view
-             mindmapper-view-detail-current-only
-             (not (equal path mindmapper-view--active))
-             (or (mindmapper-view--inline-detail-p
-                  mindmapper-view--active)
-                 (mindmapper-view--inline-detail-p path)))
-    (if mindmapper-view--link-view
-        (mindmapper-view--redraw-link mindmapper-view--link-view path)
-      (mindmapper-view--redraw path)))
-  (let ((range (gethash path mindmapper-view--ranges)))
+  (unless emacs-hmm-view--link-view
+    (when (emacs-hmm-view--auto-expand-child path)
+      (emacs-hmm-view--redraw path)))
+  (when (and emacs-hmm-view-detail-view
+             emacs-hmm-view-detail-current-only
+             (not (equal path emacs-hmm-view--active))
+             (or (emacs-hmm-view--inline-detail-p
+                  emacs-hmm-view--active)
+                 (emacs-hmm-view--inline-detail-p path)))
+    (if emacs-hmm-view--link-view
+        (emacs-hmm-view--redraw-link emacs-hmm-view--link-view path)
+      (emacs-hmm-view--redraw path)))
+  (let ((range (gethash path emacs-hmm-view--ranges)))
     (unless range
-      (mindmapper-view--redraw path)
-      (setq range (gethash path mindmapper-view--ranges)))
+      (emacs-hmm-view--redraw path)
+      (setq range (gethash path emacs-hmm-view--ranges)))
     (unless range
       (user-error "Node is not visible"))
     (goto-char (car range))
-    (setq mindmapper-view--active path)
-    (mindmapper-view--apply-active path)
-    (setq header-line-format (mindmapper-view--header))
+    (setq emacs-hmm-view--active path)
+    (emacs-hmm-view--apply-active path)
+    (setq header-line-format (emacs-hmm-view--header))
     (unless no-center
-      (when mindmapper-view-center-selected
-        (mindmapper-view--center)))))
+      (when emacs-hmm-view-center-selected
+        (emacs-hmm-view--center)))))
 
-(defun mindmapper-view--parent-path (path)
+(defun emacs-hmm-view--parent-path (path)
   "Return the parent path of PATH."
   (and (> (length path) 1)
-       (not (equal path (mindmapper-view--scope-root)))
+       (not (equal path (emacs-hmm-view--scope-root)))
        (butlast path)))
 
-(defun mindmapper-view--child-path (path)
+(defun emacs-hmm-view--child-path (path)
   "Return the first child path of PATH when visible."
-  (let ((node (mindmapper-view--node-at-path path)))
+  (let ((node (emacs-hmm-view--node-at-path path)))
     (when (and node
-               (not (gethash path mindmapper--collapsed))
-               (not (mindmapper--code-block-language
-                     (mindmapper-node-label node)))
-               (mindmapper-node-children node))
+               (not (gethash path emacs-hmm--collapsed))
+               (not (emacs-hmm--code-block-language
+                     (emacs-hmm-node-label node)))
+               (emacs-hmm-node-children node))
       (append path (list 0)))))
 
-(defun mindmapper-view--sibling-path (path delta)
+(defun emacs-hmm-view--sibling-path (path delta)
   "Return PATH's sibling DELTA positions away, when visible."
   (when (> (length path) 1)
     (let* ((parent (butlast path))
            (index (car (last path)))
-           (node (mindmapper-view--node-at-path parent))
-           (count (and node (length (mindmapper-node-children node))))
+           (node (emacs-hmm-view--node-at-path parent))
+           (count (and node (length (emacs-hmm-node-children node))))
            (new (+ index delta)))
       (when (and count (>= new 0) (< new count))
         (append parent (list new))))))
 
-(defun mindmapper-view--order-index (path)
+(defun emacs-hmm-view--order-index (path)
   "Return the position of PATH in the visible order."
-  (cl-position path mindmapper-view--order
+  (cl-position path emacs-hmm-view--order
                :test #'equal
-               :key #'mindmapper-view-node-path))
+               :key #'emacs-hmm-view-node-path))
 
-(defun mindmapper-view--next-visible-path (path)
+(defun emacs-hmm-view--next-visible-path (path)
   "Return the visible node after PATH in top-to-bottom order."
-  (let* ((index (mindmapper-view--order-index path))
-         (next (and index (nth (1+ index) mindmapper-view--order))))
-    (and next (mindmapper-view-node-path next))))
+  (let* ((index (emacs-hmm-view--order-index path))
+         (next (and index (nth (1+ index) emacs-hmm-view--order))))
+    (and next (emacs-hmm-view-node-path next))))
 
-(defun mindmapper-view--previous-visible-path (path)
+(defun emacs-hmm-view--previous-visible-path (path)
   "Return the visible node before PATH in top-to-bottom order."
-  (let* ((index (mindmapper-view--order-index path))
-         (previous (and index (> index 0) (nth (1- index) mindmapper-view--order))))
-    (and previous (mindmapper-view-node-path previous))))
+  (let* ((index (emacs-hmm-view--order-index path))
+         (previous (and index (> index 0) (nth (1- index) emacs-hmm-view--order))))
+    (and previous (emacs-hmm-view-node-path previous))))
 
-(defun mindmapper-view--reading-index (path)
+(defun emacs-hmm-view--reading-index (path)
   "Return the preorder position of PATH."
-  (cl-position path mindmapper-view--nodes
+  (cl-position path emacs-hmm-view--nodes
                :test #'equal
-               :key #'mindmapper-view-node-path))
+               :key #'emacs-hmm-view-node-path))
 
-(defun mindmapper-view--next-reading-path (path)
+(defun emacs-hmm-view--next-reading-path (path)
   "Return the node after PATH in depth-first reading order."
-  (let* ((index (mindmapper-view--reading-index path))
-         (next (and index (nth (1+ index) mindmapper-view--nodes))))
-    (and next (mindmapper-view-node-path next))))
+  (let* ((index (emacs-hmm-view--reading-index path))
+         (next (and index (nth (1+ index) emacs-hmm-view--nodes))))
+    (and next (emacs-hmm-view-node-path next))))
 
-(defun mindmapper-view--previous-reading-path (path)
+(defun emacs-hmm-view--previous-reading-path (path)
   "Return the node before PATH in depth-first reading order."
-  (let* ((index (mindmapper-view--reading-index path))
-         (previous (and index (> index 0) (nth (1- index) mindmapper-view--nodes))))
-    (and previous (mindmapper-view-node-path previous))))
+  (let* ((index (emacs-hmm-view--reading-index path))
+         (previous (and index (> index 0) (nth (1- index) emacs-hmm-view--nodes))))
+    (and previous (emacs-hmm-view-node-path previous))))
 
-(defun mindmapper-view-parent ()
+(defun emacs-hmm-view-parent ()
   "Go to the parent node."
   (interactive)
-  (let ((path (mindmapper-view--parent-path mindmapper-view--active)))
+  (let ((path (emacs-hmm-view--parent-path emacs-hmm-view--active)))
     (if path
-        (mindmapper-view--goto-path path)
+        (emacs-hmm-view--goto-path path)
       (message "Already at the root"))))
 
-(defun mindmapper-view-child ()
+(defun emacs-hmm-view-child ()
   "Go to the first visible child."
   (interactive)
-  (let ((path (mindmapper-view--child-path mindmapper-view--active)))
+  (let ((path (emacs-hmm-view--child-path emacs-hmm-view--active)))
     (if path
-        (mindmapper-view--goto-path path)
+        (emacs-hmm-view--goto-path path)
       (message "No visible child"))))
 
-(defun mindmapper-view-next-sibling ()
+(defun emacs-hmm-view-next-sibling ()
   "Go to the next sibling or the next visible node."
   (interactive)
-  (let ((path (or (mindmapper-view--sibling-path mindmapper-view--active 1)
-                  (mindmapper-view--next-visible-path mindmapper-view--active))))
+  (let ((path (or (emacs-hmm-view--sibling-path emacs-hmm-view--active 1)
+                  (emacs-hmm-view--next-visible-path emacs-hmm-view--active))))
     (if path
-        (mindmapper-view--goto-path path)
+        (emacs-hmm-view--goto-path path)
       (message "No next node"))))
 
-(defun mindmapper-view-previous-sibling ()
+(defun emacs-hmm-view-previous-sibling ()
   "Go to the previous sibling or the previous visible node."
   (interactive)
-  (let ((path (or (mindmapper-view--sibling-path mindmapper-view--active -1)
-                  (mindmapper-view--previous-visible-path mindmapper-view--active))))
+  (let ((path (or (emacs-hmm-view--sibling-path emacs-hmm-view--active -1)
+                  (emacs-hmm-view--previous-visible-path emacs-hmm-view--active))))
     (if path
-        (mindmapper-view--goto-path path)
+        (emacs-hmm-view--goto-path path)
       (message "No previous node"))))
 
-(defun mindmapper-view-next-node ()
+(defun emacs-hmm-view-next-node ()
   "Move to the next visible node in reading order."
   (interactive)
-  (let ((path (mindmapper-view--next-reading-path mindmapper-view--active)))
+  (let ((path (emacs-hmm-view--next-reading-path emacs-hmm-view--active)))
     (if path
-        (mindmapper-view--goto-path path)
+        (emacs-hmm-view--goto-path path)
       (user-error "No next node"))))
 
-(defun mindmapper-view-previous-node ()
+(defun emacs-hmm-view-previous-node ()
   "Move to the previous visible node in reading order."
   (interactive)
-  (let ((path (mindmapper-view--previous-reading-path mindmapper-view--active)))
+  (let ((path (emacs-hmm-view--previous-reading-path emacs-hmm-view--active)))
     (if path
-        (mindmapper-view--goto-path path)
+        (emacs-hmm-view--goto-path path)
       (user-error "No previous node"))))
 
-(defun mindmapper-view-next-sibling-only ()
+(defun emacs-hmm-view-next-sibling-only ()
   "Move to the next sibling, without falling back to another node."
   (interactive)
-  (let ((path (mindmapper-view--sibling-path mindmapper-view--active 1)))
+  (let ((path (emacs-hmm-view--sibling-path emacs-hmm-view--active 1)))
     (if path
-        (mindmapper-view--goto-path path)
+        (emacs-hmm-view--goto-path path)
       (user-error "No next sibling"))))
 
-(defun mindmapper-view-previous-sibling-only ()
+(defun emacs-hmm-view-previous-sibling-only ()
   "Move to the previous sibling, without falling back to another node."
   (interactive)
-  (let ((path (mindmapper-view--sibling-path mindmapper-view--active -1)))
+  (let ((path (emacs-hmm-view--sibling-path emacs-hmm-view--active -1)))
     (if path
-        (mindmapper-view--goto-path path)
+        (emacs-hmm-view--goto-path path)
       (user-error "No previous sibling"))))
 
-(defun mindmapper-view-root ()
+(defun emacs-hmm-view-root ()
   "Go to the root node."
   (interactive)
-  (mindmapper-view--goto-path (mindmapper-view--scope-root)))
+  (emacs-hmm-view--goto-path (emacs-hmm-view--scope-root)))
 
-(defun mindmapper-view-last ()
+(defun emacs-hmm-view-last ()
   "Go to the last visible node."
   (interactive)
-  (when mindmapper-view--order
-    (mindmapper-view--goto-path
-     (mindmapper-view-node-path (car (last mindmapper-view--order))))))
+  (when emacs-hmm-view--order
+    (emacs-hmm-view--goto-path
+     (emacs-hmm-view-node-path (car (last emacs-hmm-view--order))))))
 
-(defun mindmapper-view-toggle-node ()
+(defun emacs-hmm-view-toggle-node ()
   "Fold or unfold the active node."
   (interactive)
-  (let ((path mindmapper-view--active)
-        (node (mindmapper-view--node-at-path mindmapper-view--active)))
+  (let ((path emacs-hmm-view--active)
+        (node (emacs-hmm-view--node-at-path emacs-hmm-view--active)))
     (if (and node
-             (mindmapper-node-children node)
-             (not (mindmapper--code-block-language
-                   (mindmapper-node-label node))))
-        (if (gethash path mindmapper--collapsed)
-            (let ((candidate (copy-hash-table mindmapper--collapsed)))
+             (emacs-hmm-node-children node)
+             (not (emacs-hmm--code-block-language
+                   (emacs-hmm-node-label node))))
+        (if (gethash path emacs-hmm--collapsed)
+            (let ((candidate (copy-hash-table emacs-hmm--collapsed)))
               (remhash path candidate)
-              (if (>= (mindmapper-view--visible-count candidate nil)
-                      mindmapper-view-max-expanded-nodes)
+              (if (>= (emacs-hmm-view--visible-count candidate nil)
+                      emacs-hmm-view-max-expanded-nodes)
                   (message "Expansion limit reached (%d visible nodes)"
-                           mindmapper-view-max-expanded-nodes)
-                (setq mindmapper--collapsed candidate
-                      mindmapper-view--focus-canonical nil)
-                (mindmapper-view--redraw path)))
-          (puthash path t mindmapper--collapsed)
-          (setq mindmapper-view--focus-canonical nil)
-          (mindmapper-view--redraw path))
+                           emacs-hmm-view-max-expanded-nodes)
+                (setq emacs-hmm--collapsed candidate
+                      emacs-hmm-view--focus-canonical nil)
+                (emacs-hmm-view--redraw path)))
+          (puthash path t emacs-hmm--collapsed)
+          (setq emacs-hmm-view--focus-canonical nil)
+          (emacs-hmm-view--redraw path))
       (message "Leaf or code-block node: nothing to fold"))))
 
-(defun mindmapper-view-expand-all ()
+(defun emacs-hmm-view-expand-all ()
   "Expand every folded branch when the complete result is below the limit.
 Refuse and leave the view unchanged when expansion would show the limit
 or more visible nodes."
   (interactive)
   (let ((candidate (make-hash-table :test 'equal)))
-    (if (>= (mindmapper-view--visible-count candidate nil)
-            mindmapper-view-max-expanded-nodes)
+    (if (>= (emacs-hmm-view--visible-count candidate nil)
+            emacs-hmm-view-max-expanded-nodes)
         (message "Expansion limit reached (%d visible nodes)"
-                 mindmapper-view-max-expanded-nodes)
-      (setq mindmapper--collapsed candidate
-            mindmapper-view--focus-canonical nil)
-      (mindmapper-view--redraw mindmapper-view--active))))
+                 emacs-hmm-view-max-expanded-nodes)
+      (setq emacs-hmm--collapsed candidate
+            emacs-hmm-view--focus-canonical nil)
+      (emacs-hmm-view--redraw emacs-hmm-view--active))))
 
-(defun mindmapper-view-expand-subtree ()
+(defun emacs-hmm-view-expand-subtree ()
   "Expand the active node and its descendants when the result is below the limit.
 Refuse and leave the view unchanged when expansion would show the limit
 or more visible nodes."
   (interactive)
-  (let* ((path (mindmapper-view--active-path))
-         (node (ignore-errors (mindmapper--node-at path))))
+  (let* ((path (emacs-hmm-view--active-path))
+         (node (ignore-errors (emacs-hmm--node-at path))))
     (unless node
       (user-error "Point is not on a node"))
-    (if (>= (mindmapper-view--visible-count mindmapper--collapsed nil path)
-            mindmapper-view-max-expanded-nodes)
+    (if (>= (emacs-hmm-view--visible-count emacs-hmm--collapsed nil path)
+            emacs-hmm-view-max-expanded-nodes)
         (message "Expansion limit reached (%d visible nodes)"
-                 mindmapper-view-max-expanded-nodes)
-      (let* ((before (hash-table-count mindmapper--collapsed))
-             (candidate (copy-hash-table mindmapper--collapsed)))
-        (dolist (p (mindmapper--subtree-paths node path))
+                 emacs-hmm-view-max-expanded-nodes)
+      (let* ((before (hash-table-count emacs-hmm--collapsed))
+             (candidate (copy-hash-table emacs-hmm--collapsed)))
+        (dolist (p (emacs-hmm--subtree-paths node path))
           (remhash p candidate))
         (let ((removed (- before (hash-table-count candidate))))
-          (setq mindmapper--collapsed candidate
-                mindmapper-view--focus-canonical nil)
-          (mindmapper-view--redraw path)
-          (mindmapper-view--goto-path path)
+          (setq emacs-hmm--collapsed candidate
+                emacs-hmm-view--focus-canonical nil)
+          (emacs-hmm-view--redraw path)
+          (emacs-hmm-view--goto-path path)
           (message "Expanded %d branch%s under \"%s\""
                    removed
                    (if (= removed 1) "" "es")
-                   (mindmapper-node-label node)))))))
+                   (emacs-hmm-node-label node)))))))
 
-(defun mindmapper-view-fold-all ()
+(defun emacs-hmm-view-fold-all ()
   "Fold every branch below the root.
 Keep the active first-level branch visible when possible."
   (interactive)
-  (let* ((scope (mindmapper-view--scope-root))
-         (node (ignore-errors (mindmapper--node-at scope)))
-         (active mindmapper-view--active))
-    (clrhash mindmapper--collapsed)
+  (let* ((scope (emacs-hmm-view--scope-root))
+         (node (ignore-errors (emacs-hmm--node-at scope)))
+         (active emacs-hmm-view--active))
+    (clrhash emacs-hmm--collapsed)
     (when node
-      (mindmapper--collapse-branches node scope))
-    (setq mindmapper-view--focus-canonical nil)
+      (emacs-hmm--collapse-branches node scope))
+    (setq emacs-hmm-view--focus-canonical nil)
     (let ((path (cond
                  ((null active) scope)
-                 ((not (mindmapper-view--in-scope-p active)) scope)
+                 ((not (emacs-hmm-view--in-scope-p active)) scope)
                  ((<= (length active) (1+ (length scope))) active)
                  (t (append scope (list (nth (length scope) active)))))))
-      (mindmapper-view--redraw path))))
+      (emacs-hmm-view--redraw path))))
 
-(defun mindmapper-view-toggle-all ()
+(defun emacs-hmm-view-toggle-all ()
   "Expand every branch, or fold every branch below the root."
   (interactive)
-  (if (> (hash-table-count mindmapper--collapsed) 0)
-      (mindmapper-view-expand-all)
-    (mindmapper-view-fold-all)))
+  (if (> (hash-table-count emacs-hmm--collapsed) 0)
+      (emacs-hmm-view-expand-all)
+    (emacs-hmm-view-fold-all)))
 
-(defun mindmapper-view-focus ()
+(defun emacs-hmm-view-focus ()
   "Fold everything outside the active node's path and children."
   (interactive)
-  (mindmapper--focus-path mindmapper-view--active)
-  (setq mindmapper-view--focus-canonical mindmapper-view--active)
-  (mindmapper-view--redraw mindmapper-view--active)
-  (message "Focused on %s" (mindmapper--breadcrumb mindmapper-view--active)))
+  (emacs-hmm--focus-path emacs-hmm-view--active)
+  (setq emacs-hmm-view--focus-canonical emacs-hmm-view--active)
+  (emacs-hmm-view--redraw emacs-hmm-view--active)
+  (message "Focused on %s" (emacs-hmm--breadcrumb emacs-hmm-view--active)))
 
-(defun mindmapper-view-narrow-to-subtree (&optional path)
+(defun emacs-hmm-view-narrow-to-subtree (&optional path)
   "Show only the subtree rooted at PATH, or at the active node.
 With a prefix argument, pick the subtree root with completion."
   (interactive
    (list (when current-prefix-arg
-           (let ((entry (mindmapper-view--read-node-jump)))
+           (let ((entry (emacs-hmm-view--read-node-jump)))
              (and entry (append (cdr entry) nil))))))
-  (let ((path (or path (mindmapper-view--active-path))))
+  (let ((path (or path (emacs-hmm-view--active-path))))
     (unless path
       (user-error "Point is not on a node"))
-    (unless (ignore-errors (mindmapper--node-at path) t)
+    (unless (ignore-errors (emacs-hmm--node-at path) t)
       (user-error "Node no longer exists"))
-    (if (equal path mindmapper--root-path)
+    (if (equal path emacs-hmm--root-path)
         (progn
-          (setq mindmapper-view--narrow-path nil
-                mindmapper-view--focus-canonical nil)
-          (mindmapper-view--redraw path)
-          (mindmapper-view--goto-path path)
+          (setq emacs-hmm-view--narrow-path nil
+                emacs-hmm-view--focus-canonical nil)
+          (emacs-hmm-view--redraw path)
+          (emacs-hmm-view--goto-path path)
           (message "Showing the full map"))
-      (setq mindmapper-view--narrow-path (copy-sequence path)
-            mindmapper-view--active path
-            mindmapper-view--link-view nil
-            mindmapper-view--freeform nil
-            mindmapper-view--focus-canonical nil)
-      (remhash path mindmapper--collapsed)
-      (mindmapper-view--redraw path)
-      (mindmapper-view--goto-path path)
+      (setq emacs-hmm-view--narrow-path (copy-sequence path)
+            emacs-hmm-view--active path
+            emacs-hmm-view--link-view nil
+            emacs-hmm-view--freeform nil
+            emacs-hmm-view--focus-canonical nil)
+      (remhash path emacs-hmm--collapsed)
+      (emacs-hmm-view--redraw path)
+      (emacs-hmm-view--goto-path path)
       (message "Narrowed to %s"
-               (mindmapper-node-label (mindmapper--node-at path))))))
+               (emacs-hmm-node-label (emacs-hmm--node-at path))))))
 
-(defun mindmapper-view-widen ()
+(defun emacs-hmm-view-widen ()
   "Show the whole mind map again, keeping the active node."
   (interactive)
-  (if (null mindmapper-view--narrow-path)
+  (if (null emacs-hmm-view--narrow-path)
       (message "Already showing the full map")
-    (let ((path (or mindmapper-view--active
-                    (mindmapper-view--scope-root))))
-      (setq mindmapper-view--narrow-path nil
-            mindmapper-view--focus-canonical nil)
-      (mindmapper--expand-ancestors path)
-      (setq mindmapper-view--active path)
-      (mindmapper-view--redraw path)
-      (mindmapper-view--goto-path path)
+    (let ((path (or emacs-hmm-view--active
+                    (emacs-hmm-view--scope-root))))
+      (setq emacs-hmm-view--narrow-path nil
+            emacs-hmm-view--focus-canonical nil)
+      (emacs-hmm--expand-ancestors path)
+      (setq emacs-hmm-view--active path)
+      (emacs-hmm-view--redraw path)
+      (emacs-hmm-view--goto-path path)
       (message "Widened to the full map"))))
 
-(defun mindmapper-view-source ()
+(defun emacs-hmm-view-source ()
   "Jump to the active node in the source buffer."
   (interactive)
-  (unless (buffer-live-p mindmapper--source)
+  (unless (buffer-live-p emacs-hmm--source)
     (user-error "Source buffer is gone"))
-  (let ((labels (mindmapper--path-labels mindmapper-view--active)))
-    (switch-to-buffer mindmapper--source)
-    (mindmapper--source-goto-node labels)))
+  (let ((labels (emacs-hmm--path-labels emacs-hmm-view--active)))
+    (switch-to-buffer emacs-hmm--source)
+    (emacs-hmm--source-goto-node labels)))
 
-(defun mindmapper-view--code-text (node path)
+(defun emacs-hmm-view--code-text (node path)
   "Return the code body text for code block NODE at PATH."
-  (let* ((entry (mindmapper--code-block-at path))
+  (let* ((entry (emacs-hmm--code-block-at path))
          (stored (and entry (plist-get entry :text))))
     (if (and stored (not (string-empty-p (string-trim stored))))
         (string-trim-right stored "\n")
       (mapconcat (lambda (child)
-                   (mindmapper--code-line-text
-                    (mindmapper-node-label child)))
-                 (mindmapper-node-children node)
+                   (emacs-hmm--code-line-text
+                    (emacs-hmm-node-label child)))
+                 (emacs-hmm-node-children node)
                  "\n"))))
 
-(defun mindmapper-view-copy-node (&optional include-detail)
+(defun emacs-hmm-view-copy-node (&optional include-detail)
   "Copy the active node's text to the kill ring.
 For a code block node, copy just its code body instead of its label.
 With prefix argument INCLUDE-DETAIL, append the node's stored detail
 text on a new line when it has one."
   (interactive "P")
-  (let* ((path (mindmapper-view--active-path))
-         (node (and path (ignore-errors (mindmapper--node-at path)))))
+  (let* ((path (emacs-hmm-view--active-path))
+         (node (and path (ignore-errors (emacs-hmm--node-at path)))))
     (unless node
       (user-error "Point is not on a node"))
-    (let* ((label (mindmapper-node-label node))
-           (labels (mindmapper--path-labels path))
-           (code-p (mindmapper--code-block-language label))
+    (let* ((label (emacs-hmm-node-label node))
+           (labels (emacs-hmm--path-labels path))
+           (code-p (emacs-hmm--code-block-language label))
            (base (if code-p
-                     (let ((code (mindmapper-view--code-text node path)))
+                     (let ((code (emacs-hmm-view--code-text node path)))
                        (if (string-empty-p code) label code))
                    label))
            (detail (and include-detail
-                        mindmapper--details
-                        (gethash labels mindmapper--details)))
+                        emacs-hmm--details
+                        (gethash labels emacs-hmm--details)))
            (detail (and detail
                         (not (string-empty-p (string-trim detail)))
                         (string-trim detail)))
@@ -5176,331 +5176,331 @@ text on a new line when it has one."
                 (detail "Copied node text and detail")
                 (t "Copied node text"))))))
 
-(defun mindmapper-view--tree-delete-path (path)
+(defun emacs-hmm-view--tree-delete-path (path)
   "Remove PATH's node from the current layout tree and return its parent path."
   (let* ((parent-path (butlast path))
          (index (car (last path)))
-         (parent (mindmapper--node-at parent-path))
-         (children (mindmapper-node-children parent)))
-    (setf (mindmapper-node-children parent)
+         (parent (emacs-hmm--node-at parent-path))
+         (children (emacs-hmm-node-children parent)))
+    (setf (emacs-hmm-node-children parent)
           (append (cl-subseq children 0 index)
                   (nthcdr (1+ index) children)))
     parent-path))
 
-(defun mindmapper-view--refresh-other-views ()
+(defun emacs-hmm-view--refresh-other-views ()
   "Refresh other horizontal views sharing this view's source.
 Large maps skip this: reparsing them for every edit is too costly."
-  (unless (mindmapper--large-map-p)
-    (let ((source mindmapper--source)
+  (unless (emacs-hmm--large-map-p)
+    (let ((source emacs-hmm--source)
           (self (current-buffer)))
       (dolist (buffer (buffer-list))
         (with-current-buffer buffer
-          (when (and (derived-mode-p 'mindmapper-view-mode)
-                     (eq mindmapper--source source)
+          (when (and (derived-mode-p 'emacs-hmm-view-mode)
+                     (eq emacs-hmm--source source)
                      (not (eq buffer self)))
-            (mindmapper-view-refresh)))))))
+            (emacs-hmm-view-refresh)))))))
 
-(defun mindmapper-view--after-insert (labels)
+(defun emacs-hmm-view--after-insert (labels)
   "Refresh views and focus the newly inserted node at LABELS."
-  (mindmapper--jump-cache-note-change)
-  (mindmapper-view--refresh-other-views)
-  (mindmapper-view--focus-inserted labels))
+  (emacs-hmm--jump-cache-note-change)
+  (emacs-hmm-view--refresh-other-views)
+  (emacs-hmm-view--focus-inserted labels))
 
-(defun mindmapper-view--focus-inserted (labels)
+(defun emacs-hmm-view--focus-inserted (labels)
   "Refresh the view if needed and focus the node at LABELS."
-  (let ((path (ignore-errors (mindmapper--path-for-labels labels))))
+  (let ((path (ignore-errors (emacs-hmm--path-for-labels labels))))
     (unless path
-      (mindmapper-view-refresh)
-      (setq path (ignore-errors (mindmapper--path-for-labels labels))))
+      (emacs-hmm-view-refresh)
+      (setq path (ignore-errors (emacs-hmm--path-for-labels labels))))
     (when path
-      (mindmapper--expand-ancestors path)
-      (mindmapper-view--redraw path)
-      (mindmapper-view--goto-path path))))
+      (emacs-hmm--expand-ancestors path)
+      (emacs-hmm-view--redraw path)
+      (emacs-hmm-view--goto-path path))))
 
-(defun mindmapper-view--active-path ()
+(defun emacs-hmm-view--active-path ()
   "Return the active path, preferring the node at point."
-  (or (mindmapper-view--path-at-point)
-      mindmapper-view--active))
+  (or (emacs-hmm-view--path-at-point)
+      emacs-hmm-view--active))
 
-(defun mindmapper-view--remap-marks (old-labels new-labels)
+(defun emacs-hmm-view--remap-marks (old-labels new-labels)
   "Move marks under label prefix OLD-LABELS to NEW-LABELS."
-  (when mindmapper--marked
+  (when emacs-hmm--marked
     (let (entries)
       (maphash (lambda (labels _value)
-                 (when (mindmapper--path-prefix-p old-labels labels)
+                 (when (emacs-hmm--path-prefix-p old-labels labels)
                    (push labels entries)))
-               mindmapper--marked)
+               emacs-hmm--marked)
       (dolist (labels entries)
         (let ((moved (append new-labels
                              (nthcdr (length old-labels) labels))))
-          (remhash labels mindmapper--marked)
-          (puthash moved t mindmapper--marked))))))
+          (remhash labels emacs-hmm--marked)
+          (puthash moved t emacs-hmm--marked))))))
 
-(defun mindmapper-view-toggle-mark ()
+(defun emacs-hmm-view-toggle-mark ()
   "Mark or unmark the active node and its subtree.
 In both cases, move point to the next sibling if one exists."
   (interactive)
-  (let ((path (mindmapper-view--active-path)))
-    (when (equal path (mindmapper-view--scope-root))
+  (let ((path (emacs-hmm-view--active-path)))
+    (when (equal path (emacs-hmm-view--scope-root))
       (user-error "Cannot mark the root node"))
-    (unless mindmapper--marked
-      (setq-local mindmapper--marked (make-hash-table :test 'equal)))
-    (let* ((node (mindmapper--node-at path))
-           (paths (mindmapper--subtree-paths node path))
-           (removing (gethash path mindmapper--marked)))
+    (unless emacs-hmm--marked
+      (setq-local emacs-hmm--marked (make-hash-table :test 'equal)))
+    (let* ((node (emacs-hmm--node-at path))
+           (paths (emacs-hmm--subtree-paths node path))
+           (removing (gethash path emacs-hmm--marked)))
       (dolist (p paths)
         (if removing
-            (remhash p mindmapper--marked)
-          (puthash p t mindmapper--marked)))
+            (remhash p emacs-hmm--marked)
+          (puthash p t emacs-hmm--marked)))
       (message "%s %s (%d node(s))"
                (if removing "Unmarked" "Marked")
-               (mindmapper-node-label node)
+               (emacs-hmm-node-label node)
                (length paths))
-      (let* ((next (mindmapper-view--sibling-path path 1))
+      (let* ((next (emacs-hmm-view--sibling-path path 1))
              (focus (if (and next
-                             (or (not mindmapper-view--freeform)
-                                 (gethash next mindmapper--marked)))
+                             (or (not emacs-hmm-view--freeform)
+                                 (gethash next emacs-hmm--marked)))
                         next
                       path)))
-        (mindmapper-view--redraw focus)))))
+        (emacs-hmm-view--redraw focus)))))
 
-(defun mindmapper-view-toggle-freeform ()
+(defun emacs-hmm-view-toggle-freeform ()
   "Toggle a view containing only the marked subtrees."
   (interactive)
-  (if mindmapper-view--freeform
+  (if emacs-hmm-view--freeform
       (progn
-        (setq mindmapper-view--freeform nil)
-        (mindmapper-view--redraw mindmapper-view--active)
+        (setq emacs-hmm-view--freeform nil)
+        (emacs-hmm-view--redraw emacs-hmm-view--active)
         (message "Freeform view off"))
-    (let ((marked (mindmapper-view--scoped-marked-paths)))
+    (let ((marked (emacs-hmm-view--scoped-marked-paths)))
       (unless marked
         (user-error "Mark at least one node in this subtree first"))
-      (setq mindmapper-view--freeform t)
-      (mindmapper-view--redraw mindmapper-view--active)
+      (setq emacs-hmm-view--freeform t)
+      (emacs-hmm-view--redraw emacs-hmm-view--active)
       (message "Freeform view: %d marked subtree(s)" (length marked)))))
 
-(defun mindmapper-view-rename-node (label)
+(defun emacs-hmm-view-rename-node (label)
   "Rename the active node to LABEL."
   (interactive
-   (let* ((path (mindmapper-view--active-path))
-          (node (and path (ignore-errors (mindmapper--node-at path)))))
+   (let* ((path (emacs-hmm-view--active-path))
+          (node (and path (ignore-errors (emacs-hmm--node-at path)))))
      (unless node
        (user-error "Point is not on a node"))
-     (list (read-string "Rename node: " (mindmapper-node-label node)))))
-  (mindmapper-view--ensure-source-current)
-  (setq label (mindmapper--clean-label label))
+     (list (read-string "Rename node: " (emacs-hmm-node-label node)))))
+  (emacs-hmm-view--ensure-source-current)
+  (setq label (emacs-hmm--clean-label label))
   (when (string-empty-p label)
     (user-error "A node needs a label"))
-  (let* ((path (mindmapper-view--active-path))
-         (old-labels (mindmapper--path-labels path))
-         (new-labels (let ((mindmapper--edit-occurrences
-                            (mindmapper--path-occurrences path)))
-                       (mindmapper--rename-node label))))
-    (mindmapper-view--remap-marks old-labels new-labels)
-    (mindmapper-view-refresh)
-    (let ((path (ignore-errors (mindmapper--path-for-labels new-labels))))
+  (let* ((path (emacs-hmm-view--active-path))
+         (old-labels (emacs-hmm--path-labels path))
+         (new-labels (let ((emacs-hmm--edit-occurrences
+                            (emacs-hmm--path-occurrences path)))
+                       (emacs-hmm--rename-node label))))
+    (emacs-hmm-view--remap-marks old-labels new-labels)
+    (emacs-hmm-view-refresh)
+    (let ((path (ignore-errors (emacs-hmm--path-for-labels new-labels))))
       (when path
-        (mindmapper--expand-ancestors path)
-        (mindmapper-view--redraw path)
-        (mindmapper-view--goto-path path)))
+        (emacs-hmm--expand-ancestors path)
+        (emacs-hmm-view--redraw path)
+        (emacs-hmm-view--goto-path path)))
     (message "Renamed to \"%s\"" (car (last new-labels)))))
 
-(defun mindmapper-view--target-paths ()
+(defun emacs-hmm-view--target-paths ()
   "Return paths to delete: all marked roots, or the active node."
-  (let ((marked (mindmapper--marked-paths)))
+  (let ((marked (emacs-hmm--marked-paths)))
     (if marked
         marked
-      (let ((path (mindmapper-view--active-path)))
-        (when (equal path (mindmapper-view--scope-root))
+      (let ((path (emacs-hmm-view--active-path)))
+        (when (equal path (emacs-hmm-view--scope-root))
           (user-error "Cannot delete the root node"))
         (list path)))))
 
-(defun mindmapper-view--undeleted-sibling (path deleted direction)
+(defun emacs-hmm-view--undeleted-sibling (path deleted direction)
   "Return PATH's nearest sibling in DIRECTION not present in DELETED."
-  (let ((candidate (mindmapper-view--sibling-path path direction)))
+  (let ((candidate (emacs-hmm-view--sibling-path path direction)))
     (while (and candidate (member candidate deleted))
-      (setq candidate (mindmapper-view--sibling-path candidate direction)))
+      (setq candidate (emacs-hmm-view--sibling-path candidate direction)))
     candidate))
 
-(defun mindmapper-view--focus-after-delete (paths)
+(defun emacs-hmm-view--focus-after-delete (paths)
   "Return label path to focus after deleting PATHS.
 Prefer the next undeleted sibling of the last deleted node, then the
 previous undeleted sibling of the first, then the parent."
-  (let* ((sorted (sort (copy-sequence paths) #'mindmapper-view--path-lessp))
+  (let* ((sorted (sort (copy-sequence paths) #'emacs-hmm-view--path-lessp))
          (first (car sorted))
          (last (car (last sorted)))
-         (next (mindmapper-view--undeleted-sibling last paths 1))
-         (previous (mindmapper-view--undeleted-sibling first paths -1)))
-    (mindmapper--path-labels
+         (next (emacs-hmm-view--undeleted-sibling last paths 1))
+         (previous (emacs-hmm-view--undeleted-sibling first paths -1)))
+    (emacs-hmm--path-labels
      (cond
       (next next)
       (previous previous)
-      (t (or (butlast first) mindmapper--root-path))))))
+      (t (or (butlast first) emacs-hmm--root-path))))))
 
-(defun mindmapper-view-delete-node ()
+(defun emacs-hmm-view-delete-node ()
   "Delete the active node, or every marked subtree."
   (interactive)
-  (mindmapper-view--ensure-source-current)
-  (let* ((paths (mindmapper-view--target-paths))
-         (labels-list (mapcar #'mindmapper--path-labels paths))
+  (emacs-hmm-view--ensure-source-current)
+  (let* ((paths (emacs-hmm-view--target-paths))
+         (labels-list (mapcar #'emacs-hmm--path-labels paths))
          (path-info (cl-loop for path in paths
                              collect (list path
-                                           (mindmapper--path-labels path)
-                                           (mindmapper--path-occurrences path))))
+                                           (emacs-hmm--path-labels path)
+                                           (emacs-hmm--path-occurrences path))))
          (count (cl-loop for path in paths
-                         sum (mindmapper-count-nodes (mindmapper--node-at path))))
-         (focus-labels (mindmapper-view--focus-after-delete paths)))
-    (when (or (not mindmapper-delete-confirm)
+                         sum (emacs-hmm-count-nodes (emacs-hmm--node-at path))))
+         (focus-labels (emacs-hmm-view--focus-after-delete paths)))
+    (when (or (not emacs-hmm-delete-confirm)
               (y-or-n-p
                (format "Delete %d node(s) in %d subtree(s)? "
                        count (length paths))))
-      (let ((source (mindmapper--live-source)))
+      (let ((source (emacs-hmm--live-source)))
         (unless source
           (user-error "Source buffer is gone"))
-        (let ((mindmapper--inhibit-refresh t))
+        (let ((emacs-hmm--inhibit-refresh t))
           (with-current-buffer source (save-excursion
             (when (buffer-modified-p)
               (user-error "Source buffer has unsaved changes; save it first"))
-            (mindmapper--sync-source-buffer source)
+            (emacs-hmm--sync-source-buffer source)
             (let (records)
             (dolist (info path-info)
               (let* ((labels (nth 1 info))
-                     (mindmapper--edit-occurrences (nth 2 info)))
-                (mindmapper--source-goto-node labels)
+                     (emacs-hmm--edit-occurrences (nth 2 info)))
+                (emacs-hmm--source-goto-node labels)
                 (push (list (line-beginning-position)
-                            (mindmapper--source-subtree-end))
+                            (emacs-hmm--source-subtree-end))
                       records)))
             (dolist (record (sort records (lambda (a b) (> (car a) (car b)))))
               (delete-region (car record) (cadr record))))
-            (mindmapper--save-source-buffer source)))))
+            (emacs-hmm--save-source-buffer source)))))
         (dolist (labels labels-list)
-          (mindmapper--remove-details labels)
-          (mindmapper--remove-tags labels)
-          (mindmapper--remove-links labels)
-          (mindmapper--remove-bookmarks labels)
-          (mindmapper--remove-todo labels))
-        (setq mindmapper--marked nil)
+          (emacs-hmm--remove-details labels)
+          (emacs-hmm--remove-tags labels)
+          (emacs-hmm--remove-links labels)
+          (emacs-hmm--remove-bookmarks labels)
+          (emacs-hmm--remove-todo labels))
+        (setq emacs-hmm--marked nil)
         (dolist (path (sort (copy-sequence paths)
                             (lambda (a b)
                               (if (= (length a) (length b))
-                                  (mindmapper-view--path-lessp b a)
+                                  (emacs-hmm-view--path-lessp b a)
                                 (> (length a) (length b))))))
-          (mindmapper-view--tree-delete-path path))
-        (mindmapper--jump-cache-note-change)
-        (mindmapper-view--refresh-other-views)
+          (emacs-hmm-view--tree-delete-path path))
+        (emacs-hmm--jump-cache-note-change)
+        (emacs-hmm-view--refresh-other-views)
         (let ((focus (or (ignore-errors
-                           (mindmapper--path-for-labels focus-labels))
-                         mindmapper--root-path)))
-          (setq mindmapper-view--focus-canonical nil)
-          (mindmapper--expand-ancestors focus)
-          (mindmapper-view--redraw focus)
-          (mindmapper-view--goto-path focus))
+                           (emacs-hmm--path-for-labels focus-labels))
+                         emacs-hmm--root-path)))
+          (setq emacs-hmm-view--focus-canonical nil)
+          (emacs-hmm--expand-ancestors focus)
+          (emacs-hmm-view--redraw focus)
+          (emacs-hmm-view--goto-path focus))
         (message "Deleted %d node(s)" count))))
 
-(defun mindmapper-view-move-marked-nodes ()
+(defun emacs-hmm-view-move-marked-nodes ()
   "Move marked subtrees, or the active subtree, under a chosen node."
   (interactive)
-  (mindmapper-view--ensure-source-current)
-  (let* ((marked (mindmapper-view--scoped-marked-paths))
+  (emacs-hmm-view--ensure-source-current)
+  (let* ((marked (emacs-hmm-view--scoped-marked-paths))
          (moving (or marked
-                     (let ((path (mindmapper-view--active-path)))
-                       (when (equal path (mindmapper-view--scope-root))
+                     (let ((path (emacs-hmm-view--active-path)))
+                       (when (equal path (emacs-hmm-view--scope-root))
                          (user-error "Cannot move the root node"))
                        (list path))))
          (candidates
           (cl-remove-if
            (lambda (entry)
              (let ((path (append (cdr entry) nil)))
-               (or (not (mindmapper-view--in-scope-p path))
+               (or (not (emacs-hmm-view--in-scope-p path))
                    (cl-some (lambda (m)
-                              (mindmapper--path-prefix-p m path))
+                              (emacs-hmm--path-prefix-p m path))
                             moving))))
-           (mindmapper--node-alist))))
+           (emacs-hmm--node-alist))))
     (unless candidates
       (user-error "No destination node available"))
     (let* ((choice (completing-read "Move to node: " candidates nil t))
            (dest (append (cdr (assoc choice candidates)) nil))
-           (dest-labels (mindmapper--path-labels dest)))
+           (dest-labels (emacs-hmm--path-labels dest)))
       (unless dest
         (user-error "No destination selected"))
-      (when (and mindmapper-move-confirm
+      (when (and emacs-hmm-move-confirm
                  (not (y-or-n-p
                        (format "Move %d subtree(s) under \"%s\"? "
                                (length moving)
-                               (mindmapper-node-label
-                                (mindmapper--node-at dest))))))
+                               (emacs-hmm-node-label
+                                (emacs-hmm--node-at dest))))))
         (user-error "Move cancelled"))
-      (let ((node-labels (mapcar #'mindmapper--path-labels moving)))
-        (mindmapper--move-nodes-to node-labels dest-labels moving dest))
-      (setq mindmapper--marked nil)
-      (mindmapper-view-refresh)
-      (let ((path (mindmapper--path-for-labels dest-labels)))
-        (mindmapper--expand-ancestors path)
-        (mindmapper-view--redraw path)
-        (mindmapper-view--goto-path path))
+      (let ((node-labels (mapcar #'emacs-hmm--path-labels moving)))
+        (emacs-hmm--move-nodes-to node-labels dest-labels moving dest))
+      (setq emacs-hmm--marked nil)
+      (emacs-hmm-view-refresh)
+      (let ((path (emacs-hmm--path-for-labels dest-labels)))
+        (emacs-hmm--expand-ancestors path)
+        (emacs-hmm-view--redraw path)
+        (emacs-hmm-view--goto-path path))
       (message "Moved %d subtree(s)" (length moving)))))
 
-(defun mindmapper-view--check-insert-capacity (count)
+(defun emacs-hmm-view--check-insert-capacity (count)
   "Signal an error if inserting COUNT nodes would reach the node limit."
-  (let ((current (cl-loop for node in mindmapper-view--nodes
-                          count (mindmapper-view-node-path node))))
-    (when (>= (+ current count) mindmapper-view-max-expanded-nodes)
+  (let ((current (cl-loop for node in emacs-hmm-view--nodes
+                          count (emacs-hmm-view-node-path node))))
+    (when (>= (+ current count) emacs-hmm-view-max-expanded-nodes)
       (user-error "Expansion limit reached (%d visible nodes)"
-                  mindmapper-view-max-expanded-nodes))))
+                  emacs-hmm-view-max-expanded-nodes))))
 
-(defun mindmapper-view-add-child (label)
+(defun emacs-hmm-view-add-child (label)
   "Add a child labelled LABEL under the active node."
   (interactive
    (progn
-     (mindmapper-view--ensure-source-current)
-     (mindmapper-view--ensure-point-on-node)
+     (emacs-hmm-view--ensure-source-current)
+     (emacs-hmm-view--ensure-point-on-node)
      (list (read-string "New child: "))))
-  (mindmapper-view--ensure-source-current)
-  (setq label (mindmapper--clean-label label))
+  (emacs-hmm-view--ensure-source-current)
+  (setq label (emacs-hmm--clean-label label))
   (when (string-empty-p label)
     (user-error "A node needs a label"))
-  (mindmapper-view--ensure-point-on-node)
-  (let ((path (mindmapper-view--path-at-point)))
+  (emacs-hmm-view--ensure-point-on-node)
+  (let ((path (emacs-hmm-view--path-at-point)))
     (unless path
       (user-error "Point is not on a node"))
-    (mindmapper-view--check-insert-capacity 1)
-    (let ((labels (let ((mindmapper--edit-occurrences
-                        (mindmapper--path-occurrences path))
-                       (mindmapper--inhibit-refresh t))
-                    (mindmapper--insert-child-node label))))
-      (mindmapper-view--after-insert labels)))
+    (emacs-hmm-view--check-insert-capacity 1)
+    (let ((labels (let ((emacs-hmm--edit-occurrences
+                        (emacs-hmm--path-occurrences path))
+                       (emacs-hmm--inhibit-refresh t))
+                    (emacs-hmm--insert-child-node label))))
+      (emacs-hmm-view--after-insert labels)))
   (message "Added child \"%s\"" label))
 
-(defun mindmapper-view-add-sibling (label)
+(defun emacs-hmm-view-add-sibling (label)
   "Add a sibling labelled LABEL after the active node."
   (interactive
    (progn
-     (mindmapper-view--ensure-source-current)
-     (mindmapper-view--ensure-point-on-node)
-     (let ((path (or (mindmapper-view--path-at-point)
-                     mindmapper-view--active)))
+     (emacs-hmm-view--ensure-source-current)
+     (emacs-hmm-view--ensure-point-on-node)
+     (let ((path (or (emacs-hmm-view--path-at-point)
+                     emacs-hmm-view--active)))
        (unless path
          (user-error "Point is not on a node"))
        (when (= (length path) 1)
          (user-error "Cannot add a sibling to the root node")))
      (list (read-string "New sibling: "))))
-  (mindmapper-view--ensure-source-current)
-  (setq label (mindmapper--clean-label label))
+  (emacs-hmm-view--ensure-source-current)
+  (setq label (emacs-hmm--clean-label label))
   (when (string-empty-p label)
     (user-error "A node needs a label"))
-  (mindmapper-view--ensure-point-on-node)
-  (let ((path (mindmapper-view--path-at-point)))
+  (emacs-hmm-view--ensure-point-on-node)
+  (let ((path (emacs-hmm-view--path-at-point)))
     (unless path
       (user-error "Point is not on a node"))
-    (mindmapper-view--check-insert-capacity 1)
-    (let ((labels (let ((mindmapper--edit-occurrences
-                        (mindmapper--path-occurrences path))
-                       (mindmapper--inhibit-refresh t))
-                    (mindmapper--insert-sibling-node label))))
-      (mindmapper-view--after-insert labels)))
+    (emacs-hmm-view--check-insert-capacity 1)
+    (let ((labels (let ((emacs-hmm--edit-occurrences
+                        (emacs-hmm--path-occurrences path))
+                       (emacs-hmm--inhibit-refresh t))
+                    (emacs-hmm--insert-sibling-node label))))
+      (emacs-hmm-view--after-insert labels)))
   (message "Added sibling \"%s\"" label))
 
-(defconst mindmapper-view--list-item-regexp
+(defconst emacs-hmm-view--list-item-regexp
   (concat
    "\\`\\([ \t]*\\)"
    "\\(?:"
@@ -5518,7 +5518,7 @@ previous undeleted sibling of the first, then the parent."
 Group 1 is the indentation and group 2 is the item text after the
 bullet, number or checkbox marker.")
 
-(defun mindmapper-view--parse-pasted-list (text)
+(defun emacs-hmm-view--parse-pasted-list (text)
   "Parse pasted TEXT as a bulleted list and return mind map nodes.
 Bullet glyphs, dashes, numbered/lettered items and checkboxes are
 stripped.  Indentation defines nesting.  Return nil when TEXT is not
@@ -5532,80 +5532,80 @@ a list."
     (dolist (line lines)
       (cond
        ((string-match-p "\\`\\s-*\\'" line))
-       ((string-match mindmapper-view--list-item-regexp line)
+       ((string-match emacs-hmm-view--list-item-regexp line)
         (let ((indent (length (match-string 1 line)))
-              (label (mindmapper--clean-label (match-string 2 line))))
+              (label (emacs-hmm--clean-label (match-string 2 line))))
           (unless (string-empty-p label)
             (setq saw-item t)
             (push (cons indent label) entries))))
        (saw-item
         ;; Continuation line of the previous item (for wrapped bullets).
-        (let ((tail (mindmapper--clean-label line)))
+        (let ((tail (emacs-hmm--clean-label line)))
           (unless (string-empty-p tail)
             (setcdr (car entries)
                     (concat (cdr (car entries)) " " tail)))))
        (t
         (setq invalid t))))
     (when (and saw-item (not invalid))
-      (mindmapper--entries-to-tree (nreverse entries)))))
+      (emacs-hmm--entries-to-tree (nreverse entries)))))
 
-(defun mindmapper-view-yank (&optional _arg)
+(defun emacs-hmm-view-yank (&optional _arg)
   "Paste clipboard list items as child nodes of the node at point.
 Bulleted and numbered lists are normalized: markers and indentation
 are removed and nested items become nested subnodes.  Non-list
 clipboard text is rejected with a message."
   (interactive "P")
-  (mindmapper-view--ensure-source-current)
+  (emacs-hmm-view--ensure-source-current)
   (let ((text (and kill-ring (current-kill 0))))
     (when (or (null text) (string-empty-p text))
       (user-error "Kill ring is empty"))
-    (mindmapper-view--ensure-point-on-node)
-    (let ((path (or (mindmapper-view--path-at-point)
-                    mindmapper-view--active)))
+    (emacs-hmm-view--ensure-point-on-node)
+    (let ((path (or (emacs-hmm-view--path-at-point)
+                    emacs-hmm-view--active)))
       (unless path
         (user-error "Point is not on a node"))
-      (let ((nodes (mindmapper-view--parse-pasted-list
+      (let ((nodes (emacs-hmm-view--parse-pasted-list
                     (substring-no-properties text))))
         (unless nodes
           (user-error "Clipboard does not contain a bulleted list"))
-        (mindmapper-view--check-insert-capacity
-         (mindmapper--count-tree nodes))
-        (let* ((parent-labels (mindmapper--path-labels path))
-               (parent-node (mindmapper--node-at path))
-               (first-index (length (mindmapper-node-children parent-node)))
-               (count (let ((mindmapper--edit-occurrences
-                            (mindmapper--path-occurrences path))
-                           (mindmapper--inhibit-refresh t))
-                        (mindmapper--insert-node-tree
+        (emacs-hmm-view--check-insert-capacity
+         (emacs-hmm--count-tree nodes))
+        (let* ((parent-labels (emacs-hmm--path-labels path))
+               (parent-node (emacs-hmm--node-at path))
+               (first-index (length (emacs-hmm-node-children parent-node)))
+               (count (let ((emacs-hmm--edit-occurrences
+                            (emacs-hmm--path-occurrences path))
+                           (emacs-hmm--inhibit-refresh t))
+                        (emacs-hmm--insert-node-tree
                          parent-labels nodes nil nil t))))
-          (mindmapper--jump-cache-note-change)
-          (mindmapper-view--refresh-other-views)
-          (mindmapper-view-refresh)
+          (emacs-hmm--jump-cache-note-change)
+          (emacs-hmm-view--refresh-other-views)
+          (emacs-hmm-view-refresh)
           (let ((focus (append path (list first-index))))
-            (when (ignore-errors (mindmapper--node-at focus) t)
-              (mindmapper--expand-ancestors focus)
-              (setq mindmapper-view--focus-canonical nil)
-              (mindmapper-view--redraw focus)
-              (mindmapper-view--goto-path focus)))
+            (when (ignore-errors (emacs-hmm--node-at focus) t)
+              (emacs-hmm--expand-ancestors focus)
+              (setq emacs-hmm-view--focus-canonical nil)
+              (emacs-hmm-view--redraw focus)
+              (emacs-hmm-view--goto-path focus)))
           (message "Pasted %d node(s) under \"%s\""
-                   count (mindmapper-node-label parent-node)))))))
+                   count (emacs-hmm-node-label parent-node)))))))
 
-(defalias 'mindmapper-view-paste-list #'mindmapper-view-yank
+(defalias 'emacs-hmm-view-paste-list #'emacs-hmm-view-yank
   "Paste clipboard list items as child nodes.")
 
-(defun mindmapper-view-link-node (arg)
+(defun emacs-hmm-view-link-node (arg)
   "Link the active node to another node.
 With a prefix argument keep prompting; RET with an empty input finishes.
 Links are undirected and stored as node ID links in the map metadata."
   (interactive "P")
-  (mindmapper-view--ensure-source-current)
-  (let* ((source (mindmapper-view--active-path))
-         (source-labels (mindmapper--path-labels source))
-         (source-occ (mindmapper--path-occurrences source))
+  (emacs-hmm-view--ensure-source-current)
+  (let* ((source (emacs-hmm-view--active-path))
+         (source-labels (emacs-hmm--path-labels source))
+         (source-occ (emacs-hmm--path-occurrences source))
          (targets nil)
          (done nil))
     (while (not done)
-      (let ((entry (mindmapper-view--read-node-jump
+      (let ((entry (emacs-hmm-view--read-node-jump
                     arg
                     (if arg
                         "Link to node (t: tags; RET finishes): "
@@ -5627,84 +5627,84 @@ Links are undirected and stored as node ID links in the map metadata."
     (if (null targets)
         (message "No node selected")
       (dolist (path targets)
-        (let ((labels (mindmapper--path-labels path)))
-          (setq mindmapper--links
-                (mindmapper--add-link
-                 mindmapper--file source-labels labels
-                 source-occ (mindmapper--path-occurrences path)))))
-      (mindmapper-view--redraw source)
+        (let ((labels (emacs-hmm--path-labels path)))
+          (setq emacs-hmm--links
+                (emacs-hmm--add-link
+                 emacs-hmm--file source-labels labels
+                 source-occ (emacs-hmm--path-occurrences path)))))
+      (emacs-hmm-view--redraw source)
       (message "Linked %d node(s)" (length targets)))))
 
-(defun mindmapper-view-quit ()
+(defun emacs-hmm-view-quit ()
   "Leave the link graph if one is shown, otherwise quit the window."
   (interactive)
-  (if mindmapper-view--link-view
-      (mindmapper-view-toggle-links)
+  (if emacs-hmm-view--link-view
+      (emacs-hmm-view-toggle-links)
     (quit-window)))
 
-(defun mindmapper-view--link-jump (path)
+(defun emacs-hmm-view--link-jump (path)
   "Leave the link graph and focus PATH in the full map."
-  (setq mindmapper-view--link-view nil)
-  (mindmapper--focus-path path)
-  (setq mindmapper-view--focus-canonical path)
-  (mindmapper-view--redraw path)
-  (mindmapper-view--goto-path path)
-  (mindmapper--nav-record path))
+  (setq emacs-hmm-view--link-view nil)
+  (emacs-hmm--focus-path path)
+  (setq emacs-hmm-view--focus-canonical path)
+  (emacs-hmm-view--redraw path)
+  (emacs-hmm-view--goto-path path)
+  (emacs-hmm--nav-record path))
 
-(defun mindmapper-view-ret ()
+(defun emacs-hmm-view-ret ()
   "Jump to the selected link node, or to the source buffer.
 In the link graph RET selects the active node and returns to the full
 map focused on it; elsewhere RET keeps its source-buffer meaning."
   (interactive)
-  (if mindmapper-view--link-view
-      (mindmapper-view--link-jump (mindmapper-view--active-path))
-    (mindmapper-view-source)))
+  (if emacs-hmm-view--link-view
+      (emacs-hmm-view--link-jump (emacs-hmm-view--active-path))
+    (emacs-hmm-view-source)))
 
-(defun mindmapper-view-toggle-links ()
+(defun emacs-hmm-view-toggle-links ()
   "Show only the active node and its linked nodes, or return to the full map.
 Moving to a linked node leaves the link graph and focuses that node in
 the full map."
   (interactive)
-  (let ((path (mindmapper-view--active-path)))
-    (if mindmapper-view--link-view
+  (let ((path (emacs-hmm-view--active-path)))
+    (if emacs-hmm-view--link-view
         (progn
-          (setq mindmapper-view--link-view nil)
-          (mindmapper-view--redraw path)
-          (mindmapper-view--goto-path path)
+          (setq emacs-hmm-view--link-view nil)
+          (emacs-hmm-view--redraw path)
+          (emacs-hmm-view--goto-path path)
           (message "Link graph off"))
-      (let* ((labels (mindmapper--path-labels path))
-             (links (mindmapper--node-links labels)))
+      (let* ((labels (emacs-hmm--path-labels path))
+             (links (emacs-hmm--node-links labels)))
         (cond
          ((null links)
           (message "This node has no links; press / to add one"))
          ((= 1 (length links))
           (let ((other (ignore-errors
-                         (mindmapper--path-for-labels (car links)))))
+                         (emacs-hmm--path-for-labels (car links)))))
             (if other
                 (progn
-                  (mindmapper-view--link-jump other)
+                  (emacs-hmm-view--link-jump other)
                   (message "Jumped to the linked node"))
               (message "The linked node no longer exists"))))
          (t
-          (setq mindmapper-view--link-view path)
-          (mindmapper-view--redraw path)
-          (mindmapper-view--goto-path path)
+          (setq emacs-hmm-view--link-view path)
+          (emacs-hmm-view--redraw path)
+          (emacs-hmm-view--goto-path path)
           (message "Link graph: %d node(s)" (1+ (length links)))))))))
 
-(defun mindmapper-view-tag-node ()
+(defun emacs-hmm-view-tag-node ()
   "Tag the active view node without leaving the horizontal view.
-Prefix arguments are handled exactly like `mindmapper-tag-node':
+Prefix arguments are handled exactly like `emacs-hmm-tag-node':
 `C-u' removes selected tags and `C-u C-u' removes every tag."
   (interactive)
-  (mindmapper-view--ensure-source-current)
+  (emacs-hmm-view--ensure-source-current)
   (let ((buffer (current-buffer))
         (window (selected-window))
-        (path (mindmapper-view--active-path))
+        (path (emacs-hmm-view--active-path))
         (inhibit-read-only t))
     (unwind-protect
-        (let ((mindmapper--edit-occurrences
-               (mindmapper--path-occurrences path)))
-          (call-interactively #'mindmapper-tag-node))
+        (let ((emacs-hmm--edit-occurrences
+               (emacs-hmm--path-occurrences path)))
+          (call-interactively #'emacs-hmm-tag-node))
       (when (buffer-live-p buffer)
         (unless (eq buffer (current-buffer))
           (set-buffer buffer))
@@ -5712,50 +5712,50 @@ Prefix arguments are handled exactly like `mindmapper-tag-node':
                    (not (eq window (selected-window))))
           (select-window window))))))
 
-(defun mindmapper-view-bookmark-node ()
+(defun emacs-hmm-view-bookmark-node ()
   "Toggle a bookmark on the active view node."
   (interactive)
-  (mindmapper-view--ensure-source-current)
-  (let* ((path (or (mindmapper-view--path-at-point)
-                   mindmapper-view--active))
-         (labels (mindmapper--path-labels path))
-         (entry (gethash labels mindmapper--bookmarks))
+  (emacs-hmm-view--ensure-source-current)
+  (let* ((path (or (emacs-hmm-view--path-at-point)
+                   emacs-hmm-view--active))
+         (labels (emacs-hmm--path-labels path))
+         (entry (gethash labels emacs-hmm--bookmarks))
          (bookmarked (and entry
-                          (equal (mindmapper--bookmark-path labels entry)
+                          (equal (emacs-hmm--bookmark-path labels entry)
                                  path))))
-    (unless mindmapper--bookmarks
-      (setq-local mindmapper--bookmarks (make-hash-table :test 'equal)))
-    (let ((mindmapper--edit-occurrences
-           (mindmapper--path-occurrences path)))
+    (unless emacs-hmm--bookmarks
+      (setq-local emacs-hmm--bookmarks (make-hash-table :test 'equal)))
+    (let ((emacs-hmm--edit-occurrences
+           (emacs-hmm--path-occurrences path)))
       (if bookmarked
           (progn
-            (remhash labels mindmapper--bookmarks)
-            (mindmapper--remove-bookmark mindmapper--file labels)
-            (setf (mindmapper-node-bookmark (mindmapper--node-at path)) nil)
+            (remhash labels emacs-hmm--bookmarks)
+            (emacs-hmm--remove-bookmark emacs-hmm--file labels)
+            (setf (emacs-hmm-node-bookmark (emacs-hmm--node-at path)) nil)
             (message "Removed bookmark from \"%s\"" (car (last labels))))
-        (let ((key-labels (mindmapper--bookmark-labels-with-path labels path)))
-          (remhash labels mindmapper--bookmarks)
-          (puthash key-labels path mindmapper--bookmarks)
-          (mindmapper--add-bookmark mindmapper--file key-labels)
-          (setf (mindmapper-node-bookmark (mindmapper--node-at path)) t))
+        (let ((key-labels (emacs-hmm--bookmark-labels-with-path labels path)))
+          (remhash labels emacs-hmm--bookmarks)
+          (puthash key-labels path emacs-hmm--bookmarks)
+          (emacs-hmm--add-bookmark emacs-hmm--file key-labels)
+          (setf (emacs-hmm-node-bookmark (emacs-hmm--node-at path)) t))
         (message "Bookmarked \"%s\"" (car (last labels)))))
-    (mindmapper-view--redraw path)))
+    (emacs-hmm-view--redraw path)))
 
-(defun mindmapper-view-todo-toggle ()
+(defun emacs-hmm-view-todo-toggle ()
   "Cycle the active node's state: none -> TODO -> DONE -> none."
   (interactive)
-  (mindmapper-view--ensure-source-current)
-  (let* ((path (or (mindmapper-view--path-at-point) mindmapper-view--active))
-         (labels (mindmapper--path-labels path))
-         (current (and mindmapper--todo
-                       (gethash labels mindmapper--todo)))
+  (emacs-hmm-view--ensure-source-current)
+  (let* ((path (or (emacs-hmm-view--path-at-point) emacs-hmm-view--active))
+         (labels (emacs-hmm--path-labels path))
+         (current (and emacs-hmm--todo
+                       (gethash labels emacs-hmm--todo)))
          (next (cond ((null current) "TODO")
                      ((equal current "TODO") "DONE")
                      (t nil)))
-         (old-node (cl-find path mindmapper-view--nodes
-                            :key #'mindmapper-view-node-path
+         (old-node (cl-find path emacs-hmm-view--nodes
+                            :key #'emacs-hmm-view-node-path
                             :test #'equal))
-         (old-lines (gethash path mindmapper-view--line-ranges))
+         (old-lines (gethash path emacs-hmm-view--line-ranges))
          (line-index (and old-lines
                           (cl-position-if
                            (lambda (range)
@@ -5767,7 +5767,7 @@ Prefix arguments are handled exactly like `mindmapper-tag-node':
          (on-label-line
           (and old-node line-index
                (= line-index
-                  (mindmapper-view-node-label-start old-node))))
+                  (emacs-hmm-view-node-label-start old-node))))
          (old-prefix (if current 5 0))
          (new-prefix (if next 5 0))
          (window (get-buffer-window (current-buffer) t))
@@ -5779,19 +5779,19 @@ Prefix arguments are handled exactly like `mindmapper-tag-node':
           (and old-start
                (- (line-number-at-pos (point))
                   (line-number-at-pos old-start)))))
-    (unless mindmapper--todo
-      (setq-local mindmapper--todo (make-hash-table :test 'equal)))
+    (unless emacs-hmm--todo
+      (setq-local emacs-hmm--todo (make-hash-table :test 'equal)))
     (if next
-        (puthash labels next mindmapper--todo)
-      (remhash labels mindmapper--todo))
-    (let ((mindmapper--edit-occurrences
-           (mindmapper--path-occurrences path)))
-      (mindmapper--set-todo mindmapper--file labels next))
-    (setf (mindmapper-node-todo (mindmapper--node-at path)) next)
+        (puthash labels next emacs-hmm--todo)
+      (remhash labels emacs-hmm--todo))
+    (let ((emacs-hmm--edit-occurrences
+           (emacs-hmm--path-occurrences path)))
+      (emacs-hmm--set-todo emacs-hmm--file labels next))
+    (setf (emacs-hmm-node-todo (emacs-hmm--node-at path)) next)
     (if old-node
         (progn
-          (mindmapper-view--redraw path)
-          (let* ((new-lines (gethash path mindmapper-view--line-ranges))
+          (emacs-hmm-view--redraw path)
+          (let* ((new-lines (gethash path emacs-hmm-view--line-ranges))
                  (new-range (or (and line-index
                                      (nth line-index new-lines))
                                 (car new-lines))))
@@ -5804,9 +5804,9 @@ Prefix arguments are handled exactly like `mindmapper-tag-node':
                  (max (car new-range)
                       (min (+ (car new-range) (or target-column 0))
                            (max (car new-range) (1- (cdr new-range)))))))
-              (setq mindmapper-view--active path)
-              (mindmapper-view--apply-active path)
-              (setq header-line-format (mindmapper-view--header))))
+              (setq emacs-hmm-view--active path)
+              (emacs-hmm-view--apply-active path)
+              (setq header-line-format (emacs-hmm-view--header))))
           (when (and window (window-live-p window) old-start)
             (let ((start-line (- (line-number-at-pos (point))
                                  old-row-offset)))
@@ -5817,20 +5817,20 @@ Prefix arguments are handled exactly like `mindmapper-tag-node':
                 (forward-line (max 0 (1- (max 1 start-line))))
                 (set-window-start window (line-beginning-position)))
               (set-window-point window (point)))))
-      (mindmapper--refresh-view path))
+      (emacs-hmm--refresh-view path))
     (message "%s"
              (if next
                  (format "%s \"%s\"" next (car (last labels)))
                (format "Cleared TODO on \"%s\"" (car (last labels)))))))
 
-(defun mindmapper-view-bookmark-jump (&optional arg)
+(defun emacs-hmm-view-bookmark-jump (&optional arg)
   "Jump to a bookmarked node.
 With prefix ARG, restrict candidates to the active node's subtree."
   (interactive "P")
-  (mindmapper--nav-note-current)
-  (let* ((scope (if arg mindmapper-view--active
-                  mindmapper-view--narrow-path))
-         (entries (mindmapper--bookmarked-candidates scope t)))
+  (emacs-hmm--nav-note-current)
+  (let* ((scope (if arg emacs-hmm-view--active
+                  emacs-hmm-view--narrow-path))
+         (entries (emacs-hmm--bookmarked-candidates scope t)))
     (unless entries
       (user-error "%s"
                   (if scope
@@ -5846,103 +5846,103 @@ With prefix ARG, restrict candidates to the active node's subtree."
                       (or (assoc choice entries)
                           (user-error "No such bookmark")))))
            (path (append (cdr entry) nil)))
-      (mindmapper--expand-ancestors path)
-      (setq mindmapper-view--focus-canonical nil
-            mindmapper-view--active path)
-      (mindmapper-view--redraw path)
-      (mindmapper-view--goto-path path)
-      (mindmapper--nav-record path)
+      (emacs-hmm--expand-ancestors path)
+      (setq emacs-hmm-view--focus-canonical nil
+            emacs-hmm-view--active path)
+      (emacs-hmm-view--redraw path)
+      (emacs-hmm-view--goto-path path)
+      (emacs-hmm--nav-record path)
       (message "Jumped to %s" (car entry)))))
 
-(defun mindmapper-view-refresh ()
+(defun emacs-hmm-view-refresh ()
   "Refresh the horizontal view from its source buffer."
   (interactive)
-  (unless (buffer-live-p mindmapper--source)
+  (unless (buffer-live-p emacs-hmm--source)
     (user-error "Source buffer is gone"))
-  (let* ((annotations (mindmapper--read-view-annotations mindmapper--file))
-         (tree (or (and (not (with-current-buffer mindmapper--source
+  (let* ((annotations (emacs-hmm--read-view-annotations emacs-hmm--file))
+         (tree (or (and (not (with-current-buffer emacs-hmm--source
                                (buffer-modified-p)))
                         (plist-get annotations :tree))
-                   (with-current-buffer mindmapper--source
+                   (with-current-buffer emacs-hmm--source
                      (save-restriction
                        (widen)
-                       (mindmapper-parse-string (buffer-string)))))))
-    (setq mindmapper--tree tree
-          mindmapper--details (plist-get annotations :details)
-          mindmapper--links (plist-get annotations :links)
-          mindmapper--tags (plist-get annotations :tags)
-          mindmapper--bookmarks (plist-get annotations :bookmarks)
-          mindmapper--todo (plist-get annotations :todo)
-          mindmapper-view--focus-canonical nil)
-    (mindmapper-view--remember-source-state))
-  (when (and mindmapper-view--narrow-path
+                       (emacs-hmm-parse-string (buffer-string)))))))
+    (setq emacs-hmm--tree tree
+          emacs-hmm--details (plist-get annotations :details)
+          emacs-hmm--links (plist-get annotations :links)
+          emacs-hmm--tags (plist-get annotations :tags)
+          emacs-hmm--bookmarks (plist-get annotations :bookmarks)
+          emacs-hmm--todo (plist-get annotations :todo)
+          emacs-hmm-view--focus-canonical nil)
+    (emacs-hmm-view--remember-source-state))
+  (when (and emacs-hmm-view--narrow-path
              (not (ignore-errors
-                    (mindmapper--node-at mindmapper-view--narrow-path)
+                    (emacs-hmm--node-at emacs-hmm-view--narrow-path)
                     t)))
-    (setq mindmapper-view--narrow-path nil))
-  (when (and mindmapper-view--narrow-path
-             (not (mindmapper-view--in-scope-p mindmapper-view--active)))
-    (setq mindmapper-view--active mindmapper-view--narrow-path))
+    (setq emacs-hmm-view--narrow-path nil))
+  (when (and emacs-hmm-view--narrow-path
+             (not (emacs-hmm-view--in-scope-p emacs-hmm-view--active)))
+    (setq emacs-hmm-view--active emacs-hmm-view--narrow-path))
   (unless (ignore-errors
-            (mindmapper--node-at mindmapper-view--active)
+            (emacs-hmm--node-at emacs-hmm-view--active)
             t)
-    (setq mindmapper-view--active (mindmapper-view--scope-root)))
-  (mindmapper-view--redraw mindmapper-view--active)
-  (mindmapper--jump-cache-invalidate))
+    (setq emacs-hmm-view--active (emacs-hmm-view--scope-root)))
+  (emacs-hmm-view--redraw emacs-hmm-view--active)
+  (emacs-hmm--jump-cache-invalidate))
 
-(defun mindmapper-view--refresh-source-views ()
+(defun emacs-hmm-view--refresh-source-views ()
   "Refresh horizontal views built from the current source buffer."
-  (unless mindmapper--inhibit-refresh
+  (unless emacs-hmm--inhibit-refresh
     (let ((source (current-buffer)))
     (dolist (buffer (buffer-list))
       (with-current-buffer buffer
-        (when (and (derived-mode-p 'mindmapper-view-mode)
-                   (eq mindmapper--source source))
-          (mindmapper-view-refresh)))))))
+        (when (and (derived-mode-p 'emacs-hmm-view-mode)
+                   (eq emacs-hmm--source source))
+          (emacs-hmm-view-refresh)))))))
 
 ;;; Desktop save and restore
 
-(defun mindmapper-view--desktop-save (desktop-dirname)
+(defun emacs-hmm-view--desktop-save (desktop-dirname)
   "Return the desktop state of the current horizontal view.
 DESKTOP-DIRNAME is the directory holding the desktop file."
-  (when (and mindmapper--file
-             (buffer-live-p mindmapper--source))
+  (when (and emacs-hmm--file
+             (buffer-live-p emacs-hmm--source))
     (let ((collapsed nil)
           (marked nil))
-      (when (hash-table-p mindmapper--collapsed)
+      (when (hash-table-p emacs-hmm--collapsed)
         (maphash (lambda (key _value)
                    (let ((labels (ignore-errors
-                                   (mindmapper--path-labels key))))
+                                   (emacs-hmm--path-labels key))))
                      (when labels (push labels collapsed))))
-                 mindmapper--collapsed))
-      (when (hash-table-p mindmapper--marked)
+                 emacs-hmm--collapsed))
+      (when (hash-table-p emacs-hmm--marked)
         (maphash (lambda (key _value)
                    (let ((labels (ignore-errors
-                                   (mindmapper--path-labels key))))
+                                   (emacs-hmm--path-labels key))))
                      (when labels (push labels marked))))
-                 mindmapper--marked))
-      (list :file (desktop-file-name (expand-file-name mindmapper--file)
+                 emacs-hmm--marked))
+      (list :file (desktop-file-name (expand-file-name emacs-hmm--file)
                                      desktop-dirname)
             :active (ignore-errors
-                      (mindmapper--path-labels mindmapper-view--active))
-            :active-path (copy-sequence mindmapper-view--active)
+                      (emacs-hmm--path-labels emacs-hmm-view--active))
+            :active-path (copy-sequence emacs-hmm-view--active)
             :collapsed (nreverse collapsed)
             :marked (nreverse marked)
-            :freeform mindmapper-view--freeform
-            :link-view (and mindmapper-view--link-view
+            :freeform emacs-hmm-view--freeform
+            :link-view (and emacs-hmm-view--link-view
                             (ignore-errors
-                              (mindmapper--path-labels
-                               mindmapper-view--link-view)))
-            :narrow (and mindmapper-view--narrow-path
+                              (emacs-hmm--path-labels
+                               emacs-hmm-view--link-view)))
+            :narrow (and emacs-hmm-view--narrow-path
                          (ignore-errors
-                           (mindmapper--path-labels
-                            mindmapper-view--narrow-path)))
-            :detail-view mindmapper-view-detail-view
-            :detail-current-only mindmapper-view-detail-current-only
-            :nav-history (copy-sequence mindmapper--nav-history)
-            :nav-index mindmapper--nav-index))))
+                           (emacs-hmm--path-labels
+                            emacs-hmm-view--narrow-path)))
+            :detail-view emacs-hmm-view-detail-view
+            :detail-current-only emacs-hmm-view-detail-current-only
+            :nav-history (copy-sequence emacs-hmm--nav-history)
+            :nav-index emacs-hmm--nav-index))))
 
-(defun mindmapper-view--desktop-restore (_file-name _buffer-name misc)
+(defun emacs-hmm-view--desktop-restore (_file-name _buffer-name misc)
   "Restore an horizontal view from desktop record MISC.
 Return the restored view buffer."
   (let* ((stored (plist-get misc :file))
@@ -5953,72 +5953,72 @@ Return the restored view buffer."
     (unless (and path (file-readable-p path))
       (user-error "Mind map file is not accessible: %s" stored))
     (let* ((source (find-file-noselect path))
-           (view (mindmapper-view source t)))
+           (view (emacs-hmm-view source t)))
       (with-current-buffer view
         (when (plist-member misc :detail-view)
-          (setq-local mindmapper-view-detail-view
+          (setq-local emacs-hmm-view-detail-view
                       (plist-get misc :detail-view)))
         (when (plist-member misc :detail-current-only)
-          (setq-local mindmapper-view-detail-current-only
+          (setq-local emacs-hmm-view-detail-current-only
                       (plist-get misc :detail-current-only)))
         (when (plist-member misc :collapsed)
-          (setq mindmapper--collapsed (make-hash-table :test 'equal))
+          (setq emacs-hmm--collapsed (make-hash-table :test 'equal))
           (dolist (labels (plist-get misc :collapsed))
             (let ((saved (ignore-errors
-                           (mindmapper--path-for-labels labels))))
+                           (emacs-hmm--path-for-labels labels))))
               (when (and saved
                          (ignore-errors
-                           (mindmapper-node-children
-                            (mindmapper--node-at saved))))
-                (puthash saved t mindmapper--collapsed)))))
-        (setq mindmapper--marked nil)
+                           (emacs-hmm-node-children
+                            (emacs-hmm--node-at saved))))
+                (puthash saved t emacs-hmm--collapsed)))))
+        (setq emacs-hmm--marked nil)
         (dolist (labels (plist-get misc :marked))
           (let ((saved (ignore-errors
-                         (mindmapper--path-for-labels labels))))
+                         (emacs-hmm--path-for-labels labels))))
             (when saved
-              (unless mindmapper--marked
-                (setq-local mindmapper--marked
+              (unless emacs-hmm--marked
+                (setq-local emacs-hmm--marked
                             (make-hash-table :test 'equal)))
-              (puthash saved t mindmapper--marked))))
-        (setq mindmapper-view--freeform (and (plist-get misc :freeform) t)
-              mindmapper-view--link-view
+              (puthash saved t emacs-hmm--marked))))
+        (setq emacs-hmm-view--freeform (and (plist-get misc :freeform) t)
+              emacs-hmm-view--link-view
               (let ((labels (plist-get misc :link-view)))
                 (and labels
                      (ignore-errors
-                       (mindmapper--path-for-labels labels))))
-              mindmapper-view--narrow-path
+                       (emacs-hmm--path-for-labels labels))))
+              emacs-hmm-view--narrow-path
               (let ((labels (plist-get misc :narrow)))
                 (and labels
                      (ignore-errors
-                       (mindmapper--path-for-labels labels)))))
-        (setq mindmapper--nav-history
+                       (emacs-hmm--path-for-labels labels)))))
+        (setq emacs-hmm--nav-history
               (or (plist-get misc :nav-history) nil)
-              mindmapper--nav-index
+              emacs-hmm--nav-index
               (or (plist-get misc :nav-index) -1))
         (let* ((labels (plist-get misc :active))
                (active (or (and labels
                                 (ignore-errors
-                                  (mindmapper--path-for-labels labels)))
+                                  (emacs-hmm--path-for-labels labels)))
                            (and (plist-get misc :active-path)
                                 (ignore-errors
-                                  (mindmapper--node-at
+                                  (emacs-hmm--node-at
                                    (plist-get misc :active-path))
                                   (plist-get misc :active-path)))
-                           mindmapper-view--narrow-path
-                           mindmapper--root-path)))
-          (setq mindmapper-view--active active
-                mindmapper-view--focus-canonical nil)
-          (mindmapper-view--redraw active)
-          (ignore-errors (mindmapper-view--goto-path active))))
+                           emacs-hmm-view--narrow-path
+                           emacs-hmm--root-path)))
+          (setq emacs-hmm-view--active active
+                emacs-hmm-view--focus-canonical nil)
+          (emacs-hmm-view--redraw active)
+          (ignore-errors (emacs-hmm-view--goto-path active))))
       view)))
 
 (add-to-list 'desktop-buffer-mode-handlers
-             '(mindmapper-view-mode . mindmapper-view--desktop-restore))
+             '(emacs-hmm-view-mode . emacs-hmm-view--desktop-restore))
 
-(define-derived-mode mindmapper-view-mode special-mode "Mindmap-View"
+(define-derived-mode emacs-hmm-view-mode special-mode "Emacs-HMM-View"
   "Major mode for the horizontal tree mind map view.
 
-\\{mindmapper-view-mode-map}"
+\\{emacs-hmm-view-mode-map}"
   (setq-local truncate-lines t)
   ;; The view has its own header line and imenu index; don't let
   ;; which-function-mode take over the mode line or build imenu eagerly.
@@ -6027,149 +6027,149 @@ Return the restored view buffer."
   ;; from splitting it into one-letter submenus or truncating paths.
   (setq-local imenu-max-items 1000000)
   (setq-local imenu-max-item-length nil)
-  (setq-local desktop-save-buffer #'mindmapper-view--desktop-save)
-  (setq-local imenu-create-index-function #'mindmapper-view--imenu-index)
+  (setq-local desktop-save-buffer #'emacs-hmm-view--desktop-save)
+  (setq-local imenu-create-index-function #'emacs-hmm-view--imenu-index)
   (when (fboundp 'hl-line-mode)
     (hl-line-mode -1))
-  (add-hook 'post-command-hook #'mindmapper-view--sync-from-source-point nil t)
-  (add-hook 'post-command-hook #'mindmapper-view--update-overlay nil t)
-  (add-hook 'post-command-hook #'mindmapper-view--recenter-view nil t)
+  (add-hook 'post-command-hook #'emacs-hmm-view--sync-from-source-point nil t)
+  (add-hook 'post-command-hook #'emacs-hmm-view--update-overlay nil t)
+  (add-hook 'post-command-hook #'emacs-hmm-view--recenter-view nil t)
   (add-hook 'window-selection-change-functions
-            #'mindmapper-view--sync-from-source-point nil t)
+            #'emacs-hmm-view--sync-from-source-point nil t)
   (add-hook 'window-buffer-change-functions
-            #'mindmapper-view--sync-from-source-point nil t)
-  (add-hook 'kill-buffer-hook #'mindmapper--jump-cache-cancel nil t))
+            #'emacs-hmm-view--sync-from-source-point nil t)
+  (add-hook 'kill-buffer-hook #'emacs-hmm--jump-cache-cancel nil t))
 
-(keymap-set mindmapper-view-mode-map "h" #'mindmapper-view-parent)
-(keymap-set mindmapper-view-mode-map "l" #'mindmapper-view-child)
-(keymap-set mindmapper-view-mode-map "u" #'mindmapper-view-parent)
-(keymap-set mindmapper-view-mode-map "n" #'mindmapper-view-next-node)
-(keymap-set mindmapper-view-mode-map "p" #'mindmapper-view-previous-node)
-(keymap-set mindmapper-view-mode-map "C-n" #'mindmapper-view-next-sibling-only)
-(keymap-set mindmapper-view-mode-map "C-p" #'mindmapper-view-previous-sibling-only)
-(keymap-set mindmapper-view-mode-map "C-f" #'mindmapper-view-next-sibling-only)
-(keymap-set mindmapper-view-mode-map "C-b" #'mindmapper-view-previous-sibling-only)
-(keymap-set mindmapper-view-mode-map "M-n" #'mindmapper-view-nav-forward)
-(keymap-set mindmapper-view-mode-map "M-p" #'mindmapper-view-nav-back)
-(keymap-set mindmapper-view-mode-map "M-g i" #'mindmapper-view-imenu)
-(keymap-set mindmapper-view-mode-map "M-g o" #'ignore)
-(keymap-set mindmapper-view-mode-map "j" #'mindmapper-view-next-sibling)
-(keymap-set mindmapper-view-mode-map "k" #'mindmapper-view-previous-sibling)
-(keymap-set mindmapper-view-mode-map "<left>" #'mindmapper-view-parent)
-(keymap-set mindmapper-view-mode-map "<right>" #'mindmapper-view-child)
-(keymap-set mindmapper-view-mode-map "<down>" #'mindmapper-view-next-sibling)
-(keymap-set mindmapper-view-mode-map "<up>" #'mindmapper-view-previous-sibling)
-(keymap-set mindmapper-view-mode-map "g" #'mindmapper-view-root)
-(keymap-set mindmapper-view-mode-map "G" #'mindmapper-view-last)
-(keymap-set mindmapper-view-mode-map "TAB" #'mindmapper-view-toggle-node)
-(keymap-set mindmapper-view-mode-map "SPC" #'mindmapper-view-toggle-node)
-(keymap-set mindmapper-view-mode-map "S-TAB" #'mindmapper-view-toggle-all)
-(keymap-set mindmapper-view-mode-map "C-c C-a" #'mindmapper-view-expand-all)
-(keymap-set mindmapper-view-mode-map "E" #'mindmapper-view-expand-subtree)
-(keymap-set mindmapper-view-mode-map "C-c C-f" #'mindmapper-view-fold-all)
-(keymap-set mindmapper-view-mode-map "f" #'mindmapper-view-focus)
-(keymap-set mindmapper-view-mode-map "s" #'mindmapper-view-narrow-to-subtree)
-(keymap-set mindmapper-view-mode-map "S" #'mindmapper-view-widen)
-(keymap-set mindmapper-view-mode-map "C-c C-n" #'mindmapper-view-narrow-to-subtree)
-(keymap-set mindmapper-view-mode-map "C-c C-w" #'mindmapper-view-widen)
-(keymap-set mindmapper-view-mode-map "C" #'mindmapper-view--center)
-(keymap-set mindmapper-view-mode-map "e" #'mindmapper-view-rename-node)
-(keymap-set mindmapper-view-mode-map "x" #'mindmapper-view-delete-node)
-(keymap-set mindmapper-view-mode-map "m" #'mindmapper-view-toggle-mark)
-(keymap-set mindmapper-view-mode-map "r" #'mindmapper-view-move-marked-nodes)
-(keymap-set mindmapper-view-mode-map "V" #'mindmapper-view-toggle-freeform)
-(keymap-set mindmapper-view-mode-map "C-c V" #'mindmapper-view-toggle-detail-current)
-(keymap-set mindmapper-view-mode-map "v" #'mindmapper-view-toggle-detail-view)
-(keymap-set mindmapper-view-mode-map "d" #'mindmapper-edit-detail)
-(keymap-set mindmapper-view-mode-map "y" #'mindmapper-view-copy-node)
-(keymap-set mindmapper-view-mode-map "C-y" #'mindmapper-view-yank)
-(keymap-set mindmapper-view-mode-map "b" #'mindmapper-view-bookmark-node)
-(keymap-set mindmapper-view-mode-map "C-c C-t" #'mindmapper-view-todo-toggle)
-(keymap-set mindmapper-view-mode-map "t" #'mindmapper-view-tag-node)
-(keymap-set mindmapper-view-mode-map "/" #'mindmapper-view-link-node)
-(keymap-set mindmapper-view-mode-map "L" #'mindmapper-view-toggle-links)
-(keymap-set mindmapper-view-mode-map "M-g b" #'mindmapper-view-bookmark-jump)
-(keymap-set mindmapper-view-mode-map "a" #'mindmapper-view-add-sibling)
-(keymap-set mindmapper-view-mode-map "c" #'mindmapper-view-add-child)
-(keymap-set mindmapper-view-mode-map "M-RET" #'mindmapper-view-add-sibling)
-(keymap-set mindmapper-view-mode-map "RET" #'mindmapper-view-ret)
-(keymap-set mindmapper-view-mode-map "o" #'mindmapper-show-detail)
-(keymap-set mindmapper-view-mode-map "q" #'mindmapper-view-quit)
+(keymap-set emacs-hmm-view-mode-map "h" #'emacs-hmm-view-parent)
+(keymap-set emacs-hmm-view-mode-map "l" #'emacs-hmm-view-child)
+(keymap-set emacs-hmm-view-mode-map "u" #'emacs-hmm-view-parent)
+(keymap-set emacs-hmm-view-mode-map "n" #'emacs-hmm-view-next-node)
+(keymap-set emacs-hmm-view-mode-map "p" #'emacs-hmm-view-previous-node)
+(keymap-set emacs-hmm-view-mode-map "C-n" #'emacs-hmm-view-next-sibling-only)
+(keymap-set emacs-hmm-view-mode-map "C-p" #'emacs-hmm-view-previous-sibling-only)
+(keymap-set emacs-hmm-view-mode-map "C-f" #'emacs-hmm-view-next-sibling-only)
+(keymap-set emacs-hmm-view-mode-map "C-b" #'emacs-hmm-view-previous-sibling-only)
+(keymap-set emacs-hmm-view-mode-map "M-n" #'emacs-hmm-view-nav-forward)
+(keymap-set emacs-hmm-view-mode-map "M-p" #'emacs-hmm-view-nav-back)
+(keymap-set emacs-hmm-view-mode-map "M-g i" #'emacs-hmm-view-imenu)
+(keymap-set emacs-hmm-view-mode-map "M-g o" #'ignore)
+(keymap-set emacs-hmm-view-mode-map "j" #'emacs-hmm-view-next-sibling)
+(keymap-set emacs-hmm-view-mode-map "k" #'emacs-hmm-view-previous-sibling)
+(keymap-set emacs-hmm-view-mode-map "<left>" #'emacs-hmm-view-parent)
+(keymap-set emacs-hmm-view-mode-map "<right>" #'emacs-hmm-view-child)
+(keymap-set emacs-hmm-view-mode-map "<down>" #'emacs-hmm-view-next-sibling)
+(keymap-set emacs-hmm-view-mode-map "<up>" #'emacs-hmm-view-previous-sibling)
+(keymap-set emacs-hmm-view-mode-map "g" #'emacs-hmm-view-root)
+(keymap-set emacs-hmm-view-mode-map "G" #'emacs-hmm-view-last)
+(keymap-set emacs-hmm-view-mode-map "TAB" #'emacs-hmm-view-toggle-node)
+(keymap-set emacs-hmm-view-mode-map "SPC" #'emacs-hmm-view-toggle-node)
+(keymap-set emacs-hmm-view-mode-map "S-TAB" #'emacs-hmm-view-toggle-all)
+(keymap-set emacs-hmm-view-mode-map "C-c C-a" #'emacs-hmm-view-expand-all)
+(keymap-set emacs-hmm-view-mode-map "E" #'emacs-hmm-view-expand-subtree)
+(keymap-set emacs-hmm-view-mode-map "C-c C-f" #'emacs-hmm-view-fold-all)
+(keymap-set emacs-hmm-view-mode-map "f" #'emacs-hmm-view-focus)
+(keymap-set emacs-hmm-view-mode-map "s" #'emacs-hmm-view-narrow-to-subtree)
+(keymap-set emacs-hmm-view-mode-map "S" #'emacs-hmm-view-widen)
+(keymap-set emacs-hmm-view-mode-map "C-c C-n" #'emacs-hmm-view-narrow-to-subtree)
+(keymap-set emacs-hmm-view-mode-map "C-c C-w" #'emacs-hmm-view-widen)
+(keymap-set emacs-hmm-view-mode-map "C" #'emacs-hmm-view--center)
+(keymap-set emacs-hmm-view-mode-map "e" #'emacs-hmm-view-rename-node)
+(keymap-set emacs-hmm-view-mode-map "x" #'emacs-hmm-view-delete-node)
+(keymap-set emacs-hmm-view-mode-map "m" #'emacs-hmm-view-toggle-mark)
+(keymap-set emacs-hmm-view-mode-map "r" #'emacs-hmm-view-move-marked-nodes)
+(keymap-set emacs-hmm-view-mode-map "V" #'emacs-hmm-view-toggle-freeform)
+(keymap-set emacs-hmm-view-mode-map "C-c V" #'emacs-hmm-view-toggle-detail-current)
+(keymap-set emacs-hmm-view-mode-map "v" #'emacs-hmm-view-toggle-detail-view)
+(keymap-set emacs-hmm-view-mode-map "d" #'emacs-hmm-edit-detail)
+(keymap-set emacs-hmm-view-mode-map "y" #'emacs-hmm-view-copy-node)
+(keymap-set emacs-hmm-view-mode-map "C-y" #'emacs-hmm-view-yank)
+(keymap-set emacs-hmm-view-mode-map "b" #'emacs-hmm-view-bookmark-node)
+(keymap-set emacs-hmm-view-mode-map "C-c C-t" #'emacs-hmm-view-todo-toggle)
+(keymap-set emacs-hmm-view-mode-map "t" #'emacs-hmm-view-tag-node)
+(keymap-set emacs-hmm-view-mode-map "/" #'emacs-hmm-view-link-node)
+(keymap-set emacs-hmm-view-mode-map "L" #'emacs-hmm-view-toggle-links)
+(keymap-set emacs-hmm-view-mode-map "M-g b" #'emacs-hmm-view-bookmark-jump)
+(keymap-set emacs-hmm-view-mode-map "a" #'emacs-hmm-view-add-sibling)
+(keymap-set emacs-hmm-view-mode-map "c" #'emacs-hmm-view-add-child)
+(keymap-set emacs-hmm-view-mode-map "M-RET" #'emacs-hmm-view-add-sibling)
+(keymap-set emacs-hmm-view-mode-map "RET" #'emacs-hmm-view-ret)
+(keymap-set emacs-hmm-view-mode-map "o" #'emacs-hmm-show-detail)
+(keymap-set emacs-hmm-view-mode-map "q" #'emacs-hmm-view-quit)
 
-(defun mindmapper-view--nav-goto ()
+(defun emacs-hmm-view--nav-goto ()
   "Jump to the current navigation-history entry."
-  (let ((labels (nth mindmapper--nav-index mindmapper--nav-history)))
+  (let ((labels (nth emacs-hmm--nav-index emacs-hmm--nav-history)))
     (unless labels
       (user-error "No navigation entry"))
-    (let ((path (ignore-errors (mindmapper--path-for-labels labels))))
+    (let ((path (ignore-errors (emacs-hmm--path-for-labels labels))))
       (unless path
         (user-error "Navigation target no longer exists"))
-      (mindmapper--expand-ancestors path)
-      (setq mindmapper-view--focus-canonical nil
-            mindmapper-view--active path)
-      (let ((mindmapper--nav-suppress t))
-        (mindmapper-view--redraw path)
-        (mindmapper-view--goto-path path)))))
+      (emacs-hmm--expand-ancestors path)
+      (setq emacs-hmm-view--focus-canonical nil
+            emacs-hmm-view--active path)
+      (let ((emacs-hmm--nav-suppress t))
+        (emacs-hmm-view--redraw path)
+        (emacs-hmm-view--goto-path path)))))
 
-(defun mindmapper-view-nav-forward ()
+(defun emacs-hmm-view-nav-forward ()
   "Go forward in horizontal navigation history."
   (interactive)
-  (unless (< mindmapper--nav-index (1- (length mindmapper--nav-history)))
+  (unless (< emacs-hmm--nav-index (1- (length emacs-hmm--nav-history)))
     (user-error "No next jump"))
-  (setq mindmapper--nav-index (1+ mindmapper--nav-index))
-  (mindmapper-view--nav-goto))
+  (setq emacs-hmm--nav-index (1+ emacs-hmm--nav-index))
+  (emacs-hmm-view--nav-goto))
 
-(defun mindmapper-view-nav-back ()
+(defun emacs-hmm-view-nav-back ()
   "Go back in horizontal navigation history."
   (interactive)
-  (unless (> mindmapper--nav-index 0)
+  (unless (> emacs-hmm--nav-index 0)
     (user-error "No previous jump"))
-  (setq mindmapper--nav-index (1- mindmapper--nav-index))
-  (mindmapper-view--nav-goto))
+  (setq emacs-hmm--nav-index (1- emacs-hmm--nav-index))
+  (emacs-hmm-view--nav-goto))
 
-(defun mindmapper-view--imenu-index ()
+(defun emacs-hmm-view--imenu-index ()
   "Return imenu entries for the visible view nodes."
-  (when (hash-table-p mindmapper-view--ranges)
+  (when (hash-table-p emacs-hmm-view--ranges)
     (let (entries)
       (maphash (lambda (path range)
-                 (push (cons (mindmapper--breadcrumb-reverse path) (car range))
+                 (push (cons (emacs-hmm--breadcrumb-reverse path) (car range))
                        entries))
-               mindmapper-view--ranges)
+               emacs-hmm-view--ranges)
       (nreverse entries))))
 
-(defun mindmapper-view--jump-candidates ()
+(defun emacs-hmm-view--jump-candidates ()
   "Return jump candidates within the narrowed subtree, or nil for all nodes."
-  (when mindmapper-view--narrow-path
-    (let ((scope mindmapper-view--narrow-path))
+  (when emacs-hmm-view--narrow-path
+    (let ((scope emacs-hmm-view--narrow-path))
       (cl-remove-if-not
        (lambda (entry)
-         (mindmapper--path-prefix-p scope (append (cdr entry) nil)))
-       (mindmapper--jump-index)))))
+         (emacs-hmm--path-prefix-p scope (append (cdr entry) nil)))
+       (emacs-hmm--jump-index)))))
 
-(defun mindmapper-view--read-node-jump (&optional allow-empty prompt)
+(defun emacs-hmm-view--read-node-jump (&optional allow-empty prompt)
   "Prompt for a node, restricted to the current narrow scope when set.
 PROMPT overrides the default completion prompt."
-  (mindmapper--read-node-jump (mindmapper-view--jump-candidates)
+  (emacs-hmm--read-node-jump (emacs-hmm-view--jump-candidates)
                               allow-empty prompt))
 
-(defun mindmapper-view-imenu ()
+(defun emacs-hmm-view-imenu ()
   "Jump to a node chosen by its path, with standard tag filtering.
 Completion shows nodes from the node up to the root.  Type `t:' to pick
 tags and narrow the node list."
   (interactive)
-  (mindmapper--nav-note-current)
-  (let* ((entry (mindmapper-view--read-node-jump))
+  (emacs-hmm--nav-note-current)
+  (let* ((entry (emacs-hmm-view--read-node-jump))
          (path (append (cdr entry) nil)))
-    (mindmapper--expand-ancestors path)
-    (setq mindmapper-view--focus-canonical nil
-          mindmapper-view--active path)
-    (mindmapper-view--redraw path)
-    (mindmapper-view--goto-path path)
-    (mindmapper--nav-record path)
+    (emacs-hmm--expand-ancestors path)
+    (setq emacs-hmm-view--focus-canonical nil
+          emacs-hmm-view--active path)
+    (emacs-hmm-view--redraw path)
+    (emacs-hmm-view--goto-path path)
+    (emacs-hmm--nav-record path)
     (message "Jumped to %s" (car entry))))
 
 ;;;###autoload
-(defun mindmapper-view (&optional source no-display)
+(defun emacs-hmm-view (&optional source no-display)
   "Open a horizontal view for SOURCE or the current map.
 When NO-DISPLAY is non-nil, create and return the view buffer without
 selecting a window for it."
@@ -6179,64 +6179,64 @@ selecting a window for it."
                      (find-file-noselect
                       (read-file-name "Mind map: " nil nil t))))
          (file (buffer-file-name source))
-         (_save (mindmapper-view--maybe-save-source source))
-         (annotations (mindmapper--read-view-annotations file))
+         (_save (emacs-hmm-view--maybe-save-source source))
+         (annotations (emacs-hmm--read-view-annotations file))
          (org-path (with-current-buffer source (save-excursion
-                     (mindmapper--org-point-path))))
+                     (emacs-hmm--org-point-path))))
          (source-point (with-current-buffer source (save-excursion (point)))))
     (unless file
       (user-error "The mind map is not visiting a file"))
     (let ((buffer (get-buffer-create
-                   (format "*Mindmap View: %s*" (buffer-name source)))))
+                   (format "*Emacs-HMM View: %s*" (buffer-name source)))))
       (with-current-buffer buffer
-        (unless (derived-mode-p 'mindmapper-view-mode)
-          (mindmapper-view-mode)
-          (setq mindmapper--nav-history nil
-                mindmapper--nav-index -1
-                mindmapper--nav-suppress nil))
-        (setq mindmapper--source source
-              mindmapper--file file
-              mindmapper--tree
+        (unless (derived-mode-p 'emacs-hmm-view-mode)
+          (emacs-hmm-view-mode)
+          (setq emacs-hmm--nav-history nil
+                emacs-hmm--nav-index -1
+                emacs-hmm--nav-suppress nil))
+        (setq emacs-hmm--source source
+              emacs-hmm--file file
+              emacs-hmm--tree
               (or (and (not (with-current-buffer source (save-excursion
                               (buffer-modified-p))))
                        (plist-get annotations :tree))
                   (with-current-buffer source (save-excursion
                     (save-restriction
                       (widen)
-                      (mindmapper-parse-string (buffer-string))))))
-              mindmapper--details (plist-get annotations :details)
-              mindmapper--links (plist-get annotations :links)
-              mindmapper--tags (plist-get annotations :tags)
-              mindmapper--bookmarks (plist-get annotations :bookmarks)
-              mindmapper--todo (plist-get annotations :todo)
-              mindmapper-view--focus-canonical nil
-              mindmapper-view--last-source-point source-point
-              mindmapper-view--last-source-path org-path
-              mindmapper-view--active (or org-path
-                                         mindmapper-view--active
+                      (emacs-hmm-parse-string (buffer-string))))))
+              emacs-hmm--details (plist-get annotations :details)
+              emacs-hmm--links (plist-get annotations :links)
+              emacs-hmm--tags (plist-get annotations :tags)
+              emacs-hmm--bookmarks (plist-get annotations :bookmarks)
+              emacs-hmm--todo (plist-get annotations :todo)
+              emacs-hmm-view--focus-canonical nil
+              emacs-hmm-view--last-source-point source-point
+              emacs-hmm-view--last-source-path org-path
+              emacs-hmm-view--active (or org-path
+                                         emacs-hmm-view--active
                                          '(root)))
-        (mindmapper-view--remember-source-state)
+        (emacs-hmm-view--remember-source-state)
         (let ((focus (if (and org-path
-                              (ignore-errors (mindmapper--node-at org-path) t))
+                              (ignore-errors (emacs-hmm--node-at org-path) t))
                          org-path
-                       mindmapper--root-path)))
-          (setq mindmapper--collapsed (make-hash-table :test 'equal))
-          (mindmapper--focus-path focus)
-          (setq mindmapper-view--focus-canonical focus))
-        (mindmapper-view--redraw mindmapper-view--active)
-        (mindmapper--jump-cache-schedule)
-        (when (< mindmapper--nav-index 0)
-          (mindmapper--nav-record mindmapper-view--active)))
+                       emacs-hmm--root-path)))
+          (setq emacs-hmm--collapsed (make-hash-table :test 'equal))
+          (emacs-hmm--focus-path focus)
+          (setq emacs-hmm-view--focus-canonical focus))
+        (emacs-hmm-view--redraw emacs-hmm-view--active)
+        (emacs-hmm--jump-cache-schedule)
+        (when (< emacs-hmm--nav-index 0)
+          (emacs-hmm--nav-record emacs-hmm-view--active)))
       (with-current-buffer source (save-excursion
-        (add-hook 'after-save-hook #'mindmapper-view--refresh-source-views nil t)
-        (add-hook 'after-revert-hook #'mindmapper-view--refresh-source-views nil t)))
+        (add-hook 'after-save-hook #'emacs-hmm-view--refresh-source-views nil t)
+        (add-hook 'after-revert-hook #'emacs-hmm-view--refresh-source-views nil t)))
       (unless no-display
         (switch-to-buffer buffer)
         ;; The first draw happens before the buffer is displayed; recenter
         ;; it now that its window size is known.
         (with-current-buffer buffer
-          (mindmapper-view--recenter-view)))
+          (emacs-hmm-view--recenter-view)))
       buffer)))
 
-(provide 'mindmapper)
-;;; mindmapper.el ends here
+(provide 'emacs-hmm)
+;;; emacs-hmm.el ends here
