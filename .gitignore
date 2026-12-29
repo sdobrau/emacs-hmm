@@ -1,0 +1,8 @@
+*.elc
+todo.org
+nyxt-potential.md
+__pycache__/
+*.pyc
+.#*
+*~
+#*#
