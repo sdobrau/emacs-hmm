@@ -263,7 +263,7 @@ BODY runs in the view buffer; `file', `source' and `view' are bound."
                   (should-not (string-match-p "A: Commentary"
                                               (buffer-string)))
                   (with-temp-buffer
-                    (insert-file-contents file)
+                    (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
                     (should (string-match-p "Commentary"
                                             (buffer-string))))
                   (cl-letf (((symbol-function 'read-string)

@@ -16,7 +16,7 @@
 (defun emacs-hmm-markdown-test--contents (file)
   "Return FILE's contents as a string."
   (with-temp-buffer
-    (insert-file-contents file)
+    (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
     (buffer-string)))
 
 (ert-deftest emacs-hmm-markdown-parse-and-metadata ()
@@ -37,7 +37,7 @@
             "Alpha line 1.\nAlpha line 2.\n"
             "## Beta\n\n"
             "<!-- emacs-hmm\n:ID: beta-id\n:END: -->\n"))
-          (let* ((tree (emacs-hmm-parse-file file))
+          (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))
                  (alpha (car (emacs-hmm-node-children tree)))
                  (beta (cadr (emacs-hmm-node-children tree))))
             (should (equal "Root" (emacs-hmm-node-label tree)))
@@ -223,7 +223,7 @@
             (should (string-match-p "^#### A1$" text))
             (should (string-match-p
                      "```sh\n# not a heading\necho hi\n```" text)))
-          (let* ((tree (emacs-hmm-parse-file file))
+          (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))
                  (beta (car (emacs-hmm-node-children tree)))
                  (alpha (car (emacs-hmm-node-children beta)))
                  (a1 (car (emacs-hmm-node-children alpha))))
@@ -257,7 +257,7 @@
           (with-current-buffer view
             (emacs-hmm-view--goto-path '(root 1))
             (emacs-hmm-view-rename-node "Other"))
-          (let* ((tree (emacs-hmm-parse-file file))
+          (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))
                  (children (emacs-hmm-node-children tree)))
             (should (equal '("Same" "Other")
                            (mapcar #'emacs-hmm-node-label children)))
@@ -287,7 +287,7 @@
           (emacs-hmm-markdown-test--write org-file org-text)
           (emacs-hmm-migrate-to-markdown org-file md-file)
           (let* ((text (emacs-hmm-markdown-test--contents md-file))
-                 (tree (emacs-hmm-parse-file md-file))
+                 (tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file md-file)))
                  (alpha (car (emacs-hmm-node-children tree)))
                  (beta (cadr (emacs-hmm-node-children tree))))
             (should (string-match-p "\\\\# markdown-like heading" text))
@@ -297,7 +297,7 @@
             (should (equal (list (emacs-hmm-node-id beta))
                            (emacs-hmm-node-links alpha))))
           (emacs-hmm-migrate-to-org md-file back-org)
-          (let* ((tree (emacs-hmm-parse-file back-org))
+          (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file back-org)))
                  (alpha (car (emacs-hmm-node-children tree)))
                  (beta (cadr (emacs-hmm-node-children tree))))
             (should (equal "Alpha line\n* fake heading\n# markdown-like heading"
@@ -324,7 +324,7 @@
             "## Beta\n\n<!-- emacs-hmm\n:ID: b\n:END: -->\n"))
           (emacs-hmm-migrate-to-org md-source org-target)
           (let* ((text (emacs-hmm-markdown-test--contents org-target))
-                 (tree (emacs-hmm-parse-file org-target))
+                 (tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file org-target)))
                  (alpha (car (emacs-hmm-node-children tree))))
             (should-not (string-match-p "nope" text))
             (should (equal '("foo_bar" "x") (emacs-hmm-node-tags alpha)))

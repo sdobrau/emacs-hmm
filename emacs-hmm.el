@@ -69,6 +69,13 @@ check."
   :type '(choice (const :tag "No limit" nil) integer)
   :group 'emacs-hmm)
 
+(defcustom emacs-hmm-save-idle-delay 10
+  "Seconds of idle time before saving pending source buffers.
+When nil, source buffers are saved immediately instead of after an
+idle delay."
+  :type '(choice (const :tag "Save immediately" nil) number)
+  :group 'emacs-hmm)
+
 
 (defcustom emacs-hmm-delete-confirm t
   "Whether deleting nodes asks for confirmation.
@@ -790,6 +797,102 @@ Remove KEY when VALUE is nil."
                      (equal (expand-file-name emacs-hmm--file) file))
             (setq emacs-hmm-view--source-file-state state)))))))
 
+(defvar emacs-hmm--pending-save-buffers nil
+  "Source buffers with Emacs-HMM edits waiting for a deferred save.")
+
+(defvar emacs-hmm--save-timer nil
+  "Idle timer scheduling `emacs-hmm-save-pending-buffers'.")
+
+(defvar-local emacs-hmm--pending-save-tick nil
+  "Modification tick of pending Emacs-HMM edits in this buffer.")
+
+(defun emacs-hmm--pending-save-p (&optional buffer)
+  "Return non-nil when BUFFER has pending Emacs-HMM edits to save."
+  (let ((buffer (or buffer (current-buffer))))
+    (and (buffer-live-p buffer)
+         (buffer-modified-p buffer)
+         (let ((tick (buffer-local-value 'emacs-hmm--pending-save-tick buffer)))
+           (and tick
+                (eq tick
+                    (with-current-buffer buffer
+                      (buffer-chars-modified-tick))))))))
+
+(defun emacs-hmm--source-unsaved-p (&optional buffer)
+  "Return non-nil when BUFFER has unsaved changes not pending from Emacs-HMM."
+  (let ((buffer (or buffer (current-buffer))))
+    (and (buffer-live-p buffer)
+         (buffer-modified-p buffer)
+         (not (emacs-hmm--pending-save-p buffer)))))
+
+(defun emacs-hmm--cancel-save-timer-if-idle ()
+  "Cancel the pending save timer when no buffers are waiting."
+  (when (and (timerp emacs-hmm--save-timer)
+             (null emacs-hmm--pending-save-buffers))
+    (cancel-timer emacs-hmm--save-timer)
+    (setq emacs-hmm--save-timer nil)))
+
+(defun emacs-hmm--save-source-now (source)
+  "Save SOURCE immediately without refreshing views."
+  (when (buffer-live-p source)
+    (with-current-buffer source
+      (let ((file (buffer-file-name source)))
+        (when (buffer-modified-p)
+          (let ((emacs-hmm--inhibit-refresh t))
+            (save-buffer)))
+        (setq-local emacs-hmm--pending-save-tick nil)
+        (setq emacs-hmm--pending-save-buffers
+              (delq (current-buffer) emacs-hmm--pending-save-buffers))
+        (when file
+          (emacs-hmm--note-source-saved file))))
+    (emacs-hmm--cancel-save-timer-if-idle)))
+
+(defun emacs-hmm--schedule-pending-save ()
+  "Schedule an idle save for pending source buffers."
+  (when (and emacs-hmm-save-idle-delay
+             emacs-hmm--pending-save-buffers
+             (not (timerp emacs-hmm--save-timer)))
+    (setq emacs-hmm--save-timer
+          (run-with-idle-timer emacs-hmm-save-idle-delay nil
+                               #'emacs-hmm-save-pending-buffers))))
+
+(defun emacs-hmm-save-pending-buffers ()
+  "Save all source buffers with pending Emacs-HMM edits immediately.
+This is normally called by the idle timer, but can also be invoked
+manually."
+  (interactive)
+  (setq emacs-hmm--save-timer nil)
+  (let ((pending emacs-hmm--pending-save-buffers)
+        (remaining nil))
+    (setq emacs-hmm--pending-save-buffers nil)
+    (dolist (buffer pending)
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer
+          (cond
+           ((not (buffer-modified-p))
+            (setq-local emacs-hmm--pending-save-tick nil))
+           ((emacs-hmm--pending-save-p buffer)
+            (condition-case err
+                (emacs-hmm--save-source-now buffer)
+              (error
+               (setq-local emacs-hmm--pending-save-tick
+                           (buffer-chars-modified-tick))
+               (push buffer remaining)
+               (message "Emacs-HMM save failed: %s"
+                        (error-message-string err)))))
+           (t
+            ;; The source was edited outside Emacs-HMM; leave it alone.
+            (setq-local emacs-hmm--pending-save-tick nil))))))
+    (setq emacs-hmm--pending-save-buffers (nreverse remaining))
+    (emacs-hmm--schedule-pending-save)))
+
+(defun emacs-hmm--flush-source-buffer (source)
+  "Save SOURCE immediately when it has pending Emacs-HMM changes."
+  (when (and (buffer-live-p source)
+             (emacs-hmm--pending-save-p source))
+    (emacs-hmm--save-source-now source)))
+
+(add-hook 'kill-emacs-hook #'emacs-hmm-save-pending-buffers)
+
 (defun emacs-hmm-view--ensure-source-current ()
   "Signal an error when the view's source changed since it was refreshed."
   (when (derived-mode-p 'emacs-hmm-view-mode)
@@ -800,7 +903,7 @@ Remove KEY when VALUE is nil."
       (unless (and emacs-hmm--file (file-readable-p emacs-hmm--file))
         (user-error
          "Source file is missing or unreadable; revert the file and refresh the view before editing"))
-      (when (buffer-modified-p source)
+      (when (emacs-hmm--source-unsaved-p source)
         (user-error
          "Source buffer has unsaved changes; save or revert it before editing"))
       (let ((current (emacs-hmm-view--file-state emacs-hmm--file)))
@@ -810,12 +913,18 @@ Remove KEY when VALUE is nil."
            "Source file changed since the view was last refreshed; revert the file and refresh the view before editing"))))))
 
 (defun emacs-hmm--save-source-buffer (source)
-  "Save SOURCE without refreshing views, recording its new file state."
-  (with-current-buffer source
-    (when (buffer-file-name source)
-      (let ((emacs-hmm--inhibit-refresh t))
-        (save-buffer))
-      (emacs-hmm--note-source-saved (buffer-file-name source)))))
+  "Save SOURCE without refreshing views, or defer if idle saving is on."
+  (when (buffer-live-p source)
+    (with-current-buffer source
+      (when (buffer-file-name source)
+        (if (and emacs-hmm-save-idle-delay (buffer-modified-p))
+            (progn
+              (setq-local emacs-hmm--pending-save-tick
+                          (buffer-chars-modified-tick))
+              (unless (memq (current-buffer) emacs-hmm--pending-save-buffers)
+                (push (current-buffer) emacs-hmm--pending-save-buffers))
+              (emacs-hmm--schedule-pending-save))
+          (emacs-hmm--save-source-now source))))))
 
 (defun emacs-hmm--org-save-source (source)
   "Save SOURCE buffer without triggering recursive view refreshes."
@@ -829,7 +938,7 @@ Remove KEY when VALUE is nil."
                          emacs-hmm--source)
                     (find-file-noselect file))))
     (with-current-buffer source (save-excursion
-      (when (buffer-modified-p)
+      (when (emacs-hmm--source-unsaved-p source)
         (user-error "Source buffer has unsaved changes; save it first"))
       (funcall fn)
       (emacs-hmm--org-save-source source)))
@@ -1340,10 +1449,11 @@ Works for both Org and Markdown mind map buffers."
                     (emacs-hmm--org-find-heading-for-edit labels)))
          (emacs-hmm--org-set-tags-at pos level tags))))))
 
-(defun emacs-hmm--org-tree-annotations (file)
-  "Return annotation hashes derived from structured map FILE.
-The plist contains :details, :tags, :links, :bookmarks and :todo."
-  (let* ((emacs-hmm--tree (emacs-hmm-parse-file file))
+(defun emacs-hmm--tree-annotations (tree)
+  "Return annotation hashes derived from TREE.
+The plist contains :tree, :details, :tags, :links, :bookmarks and
+:todo."
+  (let* (
          (details (make-hash-table :test 'equal))
          (tags (make-hash-table :test 'equal))
          (links (make-hash-table :test 'equal))
@@ -1351,7 +1461,7 @@ The plist contains :details, :tags, :links, :bookmarks and :todo."
          (todo (make-hash-table :test 'equal))
          (id-map (make-hash-table :test 'equal))
          (node-links (make-hash-table :test 'equal))
-         (root-label (emacs-hmm-node-label emacs-hmm--tree)))
+         (root-label (emacs-hmm-node-label tree)))
     (cl-labels
         ((walk (node path labels)
            (when (emacs-hmm-node-detail node)
@@ -1373,7 +1483,7 @@ The plist contains :details, :tags, :links, :bookmarks and :todo."
                      (append path (list index))
                      (append labels (list (emacs-hmm-node-label child))))
                (setq index (1+ index))))))
-      (walk emacs-hmm--tree '(root) (list root-label)))
+      (walk tree '(root) (list root-label)))
     (maphash
      (lambda (labels ids)
        (dolist (id ids)
@@ -1382,15 +1492,32 @@ The plist contains :details, :tags, :links, :bookmarks and :todo."
              (cl-pushnew target (gethash labels links) :test #'equal)
              (cl-pushnew labels (gethash target links) :test #'equal)))))
      node-links)
-    (list :tree emacs-hmm--tree
+    (list :tree tree
           :details details :tags tags :links links :bookmarks bookmarks
           :todo todo)))
+
+(defun emacs-hmm--org-tree-annotations (file)
+  "Return annotation hashes derived from structured map FILE.
+The plist contains :details, :tags, :links, :bookmarks and :todo."
+  (emacs-hmm--tree-annotations (emacs-hmm-parse-file file)))
+
+(defun emacs-hmm--parse-source-buffer (buffer)
+  "Parse mind map contents of BUFFER."
+  (with-current-buffer buffer
+    (save-restriction
+      (widen)
+      (save-excursion
+        (emacs-hmm-parse-string (buffer-string))))))
 
 (defun emacs-hmm--read-view-annotations (file)
   "Return all view annotation tables for FILE.
 Org/Markdown metadata is parsed once from FILE."
   (if (and file (emacs-hmm--structured-file-p file))
-      (emacs-hmm--org-tree-annotations file)
+      (let ((source (find-buffer-visiting file)))
+        (if (and source (emacs-hmm--pending-save-p source))
+            (emacs-hmm--tree-annotations
+             (emacs-hmm--parse-source-buffer source))
+          (emacs-hmm--org-tree-annotations file)))
     (list :tree nil
           :details (make-hash-table :test 'equal)
           :tags (make-hash-table :test 'equal)
@@ -1785,7 +1912,7 @@ is edited and saved; every view is refreshed."
     (unless source
       (user-error "Source buffer is gone"))
     (with-current-buffer source (save-excursion
-      (when (buffer-modified-p)
+      (when (emacs-hmm--source-unsaved-p source)
         (user-error "Source buffer has unsaved changes; save it first"))
       (emacs-hmm--sync-source-buffer source)
       (cond
@@ -1891,7 +2018,7 @@ Return the new node's label path."
     (unless source
       (user-error "Source buffer is gone"))
     (with-current-buffer source (save-excursion
-      (when (buffer-modified-p)
+      (when (emacs-hmm--source-unsaved-p source)
         (user-error "Source buffer has unsaved changes; save it first"))
       (emacs-hmm--sync-source-buffer source)
       (cond
@@ -1917,7 +2044,7 @@ Return the new node's label path."
     (unless source
       (user-error "Source buffer is gone"))
     (with-current-buffer source (save-excursion
-      (when (buffer-modified-p)
+      (when (emacs-hmm--source-unsaved-p source)
         (user-error "Source buffer has unsaved changes; save it first"))
       (emacs-hmm--sync-source-buffer source)
       (cond
@@ -2030,7 +2157,7 @@ Return the number of inserted nodes."
       (unless source
         (user-error "Source buffer is gone"))
       (with-current-buffer source (save-excursion
-        (when (buffer-modified-p)
+        (when (emacs-hmm--source-unsaved-p source)
           (user-error "Source buffer has unsaved changes; save it first"))
         (emacs-hmm--sync-source-buffer source)
         (cond
@@ -2067,7 +2194,7 @@ Return the node's new label path."
     (unless source
       (user-error "Source buffer is gone"))
     (with-current-buffer source (save-excursion
-      (when (buffer-modified-p)
+      (when (emacs-hmm--source-unsaved-p source)
         (user-error "Source buffer has unsaved changes; save it first"))
       (emacs-hmm--sync-source-buffer source)
       (cond
@@ -2710,7 +2837,7 @@ prefix arguments, remove every tag from the node."
 (defun emacs-hmm--read-bookmarks (file)
   "Return a hash table of bookmarked label paths for FILE."
   (if (and file (emacs-hmm--structured-file-p file))
-      (plist-get (emacs-hmm--org-tree-annotations file) :bookmarks)
+      (plist-get (emacs-hmm--read-view-annotations file) :bookmarks)
     (make-hash-table :test 'equal)))
 
 (defconst emacs-hmm--bookmark-path-property 'emacs-hmm-bookmark-path
@@ -2893,7 +3020,7 @@ With REVERSE, order each candidate from the node up to the root."
 (defun emacs-hmm--read-links (file)
   "Return a symmetric hash of label paths to linked label paths for FILE."
   (if (and file (emacs-hmm--structured-file-p file))
-      (plist-get (emacs-hmm--org-tree-annotations file) :links)
+      (plist-get (emacs-hmm--read-view-annotations file) :links)
     (make-hash-table :test 'equal)))
 
 (defun emacs-hmm--add-link (file a b &optional a-occ b-occ)
@@ -2964,7 +3091,7 @@ A-OCC and B-OCC disambiguate duplicate labels."
 (defun emacs-hmm--read-details (file)
   "Return a hash table of label path to detail text for FILE."
   (if (and file (emacs-hmm--structured-file-p file))
-      (plist-get (emacs-hmm--org-tree-annotations file) :details)
+      (plist-get (emacs-hmm--read-view-annotations file) :details)
     (make-hash-table :test 'equal)))
 
 (defun emacs-hmm--set-detail (file labels text)
@@ -2995,7 +3122,7 @@ A-OCC and B-OCC disambiguate duplicate labels."
 (defun emacs-hmm--read-tags (file)
   "Return a hash table of label path to tag list for FILE."
   (if (and file (emacs-hmm--structured-file-p file))
-      (plist-get (emacs-hmm--org-tree-annotations file) :tags)
+      (plist-get (emacs-hmm--read-view-annotations file) :tags)
     (make-hash-table :test 'equal)))
 
 (defun emacs-hmm--union-tags (a b)
@@ -4735,8 +4862,7 @@ rail is never crossed by sibling branches."
              (not emacs-hmm-view--freeform))
     (let ((source-point (with-current-buffer emacs-hmm--source
                           (point)))
-          (modified (with-current-buffer emacs-hmm--source
-                      (buffer-modified-p))))
+          (modified (emacs-hmm--source-unsaved-p emacs-hmm--source)))
       (when modified
         (emacs-hmm-view--maybe-save-source emacs-hmm--source))
       ;; The common case: the source buffer has not changed and point
@@ -4770,8 +4896,10 @@ rail is never crossed by sibling branches."
              (buffer-modified-p source)
              (buffer-file-name source)
              (emacs-hmm--structured-source-p source))
-    (with-current-buffer source (save-excursion
-      (save-buffer)))))
+    (if (emacs-hmm--pending-save-p source)
+        (emacs-hmm--flush-source-buffer source)
+      (with-current-buffer source (save-excursion
+        (save-buffer))))))
 
 (defun emacs-hmm-view--ensure-point-on-node ()
   "Move point onto a node when it is in padding or other non-node text."
@@ -5355,7 +5483,7 @@ previous undeleted sibling of the first, then the parent."
           (user-error "Source buffer is gone"))
         (let ((emacs-hmm--inhibit-refresh t))
           (with-current-buffer source (save-excursion
-            (when (buffer-modified-p)
+            (when (emacs-hmm--source-unsaved-p source)
               (user-error "Source buffer has unsaved changes; save it first"))
             (emacs-hmm--sync-source-buffer source)
             (let (records)
@@ -5856,8 +5984,9 @@ With prefix ARG, restrict candidates to the active node's subtree."
   (unless (buffer-live-p emacs-hmm--source)
     (user-error "Source buffer is gone"))
   (let* ((annotations (emacs-hmm--read-view-annotations emacs-hmm--file))
-         (tree (or (and (not (with-current-buffer emacs-hmm--source
-                               (buffer-modified-p)))
+         (tree (or (and (or (not (with-current-buffer emacs-hmm--source
+                                  (buffer-modified-p)))
+                         (emacs-hmm--pending-save-p emacs-hmm--source))
                         (plist-get annotations :tree))
                    (with-current-buffer emacs-hmm--source
                      (save-restriction

@@ -16,7 +16,7 @@
 (defun emacs-hmm-todo-test--contents (file)
   "Return FILE contents as a string."
   (with-temp-buffer
-    (insert-file-contents file)
+    (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
     (buffer-string)))
 
 (ert-deftest emacs-hmm-todo-key-binding ()
@@ -66,7 +66,7 @@
             (should (equal "Alpha"
                            (emacs-hmm-node-label
                             (car (emacs-hmm-node-children
-                                  (emacs-hmm-parse-file file))))))))
+                                  (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))))))
       (when (buffer-live-p view) (kill-buffer view))
       (when (buffer-live-p source) (kill-buffer source))
       (delete-directory dir t))))
@@ -113,14 +113,14 @@
      org-file
      "* TODO Root\n** DONE Alpha\n** Beta\n")
     (emacs-hmm-migrate-to-markdown org-file md-file)
-    (let* ((tree (emacs-hmm-parse-file md-file))
+    (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file md-file)))
            (alpha (car (emacs-hmm-node-children tree)))
            (beta (cadr (emacs-hmm-node-children tree))))
       (should (equal "TODO" (emacs-hmm-node-todo tree)))
       (should (equal "DONE" (emacs-hmm-node-todo alpha)))
       (should (null (emacs-hmm-node-todo beta))))
     (emacs-hmm-migrate-to-org md-file back-org)
-    (let* ((tree (emacs-hmm-parse-file back-org))
+    (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file back-org)))
            (alpha (car (emacs-hmm-node-children tree))))
       (should (equal "TODO" (emacs-hmm-node-todo tree)))
       (should (equal "DONE" (emacs-hmm-node-todo alpha))))

@@ -16,7 +16,7 @@
 (defun emacs-hmm-org-test--contents (file)
   "Return FILE's contents as a string."
   (with-temp-buffer
-    (insert-file-contents file)
+    (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
     (buffer-string)))
 
 (ert-deftest emacs-hmm-org-parse-structure-details-tags-links ()
@@ -37,7 +37,7 @@
             "Alpha line 1.\nAlpha line 2.\n"
             "** Beta\n"
             ":PROPERTIES:\n:ID: beta-id\n:END:\n"))
-          (let* ((tree (emacs-hmm-parse-file file))
+          (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))
                  (alpha (car (emacs-hmm-node-children tree)))
                  (beta (cadr (emacs-hmm-node-children tree))))
             (should (equal "Root" (emacs-hmm-node-label tree)))

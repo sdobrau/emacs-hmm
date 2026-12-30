@@ -227,14 +227,14 @@
     (should (equal '(root 0 1) emacs-hmm-view--active))
     (should (= 1 (how-many "Child")))
     (with-temp-buffer
-      (insert-file-contents file)
+      (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
       (should (string-match-p "^\\*\\*\\* Child$" (buffer-string))))
     (emacs-hmm-view--goto-path '(root 0))
     (emacs-hmm-view-add-sibling "Sibling")
     (should (equal '(root 1) emacs-hmm-view--active))
     (should (= 1 (how-many "Sibling")))
     (with-temp-buffer
-      (insert-file-contents file)
+      (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
       (should (string-match-p "^\\*\\* Sibling$" (buffer-string))))
     (should-error (progn (emacs-hmm-view--goto-path '(root))
                          (emacs-hmm-view-add-sibling "Top"))
@@ -258,6 +258,30 @@
                           (emacs-hmm--node-at '(root 0))))))
     (should (equal '(root 0 0) emacs-hmm-view--active))))
 
+(ert-deftest emacs-hmm-view-deferred-save-updates-view-immediately ()
+  (emacs-hmm-view-test-with-view
+      "Root\n  Alpha\n"
+    (let ((emacs-hmm-save-idle-delay 10))
+      (emacs-hmm-view--goto-path '(root 0))
+      (emacs-hmm-view-add-child "Child")
+      (should (equal '("Child")
+                     (mapcar #'emacs-hmm-node-label
+                             (emacs-hmm-node-children
+                              (emacs-hmm--node-at '(root 0))))))
+      (should (emacs-hmm--pending-save-p source))
+      (should (timerp emacs-hmm--save-timer))
+      (should-not (with-temp-buffer
+                    (insert-file-contents file)
+                    (string-match-p "Child" (buffer-string))))
+      (emacs-hmm-save-pending-buffers)
+      (should-not (emacs-hmm--pending-save-p source))
+      (should-not (with-current-buffer source (buffer-modified-p)))
+      (should (null emacs-hmm--pending-save-buffers))
+      (should-not (timerp emacs-hmm--save-timer))
+      (should (with-temp-buffer
+                (insert-file-contents file)
+                (string-match-p "Child" (buffer-string)))))))
+
 (ert-deftest emacs-hmm-view-point-stays-on-node ()
   (emacs-hmm-view-test-with-view
       "Root\n  Alpha\n  Beta\n"
@@ -271,13 +295,13 @@
     (emacs-hmm-view-add-child "Child")
     (should (= 1 (how-many "Child")))
     (should (equal '("Root" ("Alpha" ("Child")) ("Beta"))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
     (emacs-hmm-view--goto-path '(root 1))
     (goto-char (point-max))
     (emacs-hmm-view-add-sibling "Sibling")
     (should (= 1 (how-many "Sibling")))
     (should (equal '("Root" ("Alpha" ("Child")) ("Beta") ("Sibling"))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))))
 
 (ert-deftest emacs-hmm-view-delete-active-node ()
   (emacs-hmm-view-test-with-view
@@ -286,7 +310,7 @@
       (emacs-hmm-view--goto-path '(root 0))
       (emacs-hmm-view-delete-node))
     (should (equal '("Root" ("Beta"))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
     (should (equal '(root 0) emacs-hmm-view--active))))
 
 (ert-deftest emacs-hmm-view-delete-last-sibling-focuses-previous ()
@@ -306,7 +330,7 @@
                  (lambda (&rest _) "Root › Beta")))
         (emacs-hmm-view-move-marked-nodes)))
     (should (equal '("Root" ("Beta" ("Alpha" ("A1"))))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
     (should-not emacs-hmm--marked)))
 
 (ert-deftest emacs-hmm-view-code-block-is-one-node ()
@@ -495,7 +519,7 @@
     (emacs-hmm-view--goto-path '(root 0))
     (emacs-hmm-view-rename-node "Renamed")
     (with-temp-buffer
-      (insert-file-contents file)
+      (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
       (should (string-match-p "^\\*\\* Renamed$" (buffer-string)))
       (should-not (string-match-p "^\\*\\* Alpha$" (buffer-string))))
     (should (equal '(root 0) emacs-hmm-view--active))))
@@ -510,7 +534,7 @@
       (emacs-hmm-view-toggle-mark)
       (emacs-hmm-view-delete-node))
     (should (equal '("Root" ("Gamma"))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
     (should (equal '(root 0) emacs-hmm-view--active))
     (should-not emacs-hmm--marked)))
 
@@ -526,7 +550,7 @@
                  (lambda (&rest _) "Root › Gamma")))
         (emacs-hmm-view-move-marked-nodes)))
     (should (equal '("Root" ("Gamma" ("Alpha" ("A1")) ("Beta")))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
     (should-not emacs-hmm--marked)))
 
 (ert-deftest emacs-hmm-view-move-active-node-in-overflow-view ()
@@ -548,7 +572,7 @@
                      (lambda (&rest _) dest-crumb)))
             (emacs-hmm-view-move-marked-nodes)))
         (should (equal '(root 1) emacs-hmm-view--active))
-        (let ((tree (emacs-hmm-parse-file file)))
+        (let ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file))))
           (should (equal 2 (length (emacs-hmm-node-children tree))))
           (let ((dest (cadr (emacs-hmm-node-children tree))))
             (should (equal sibling-label (emacs-hmm-node-label dest)))
@@ -994,7 +1018,7 @@
     (should (string-match-p "Commentary text." (buffer-string)))
     (should-not (string-match-p "Alpha: Commentary" (buffer-string)))
     (with-temp-buffer
-      (insert-file-contents file)
+      (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
       (should (string-match-p "Commentary" (buffer-string))))
     (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "")))
       (execute-kbd-macro (kbd "d")))
@@ -1025,7 +1049,7 @@
       (should (eq (get-text-property pos 'face) 'emacs-hmm-view-node)))
     ;; The link count is metadata, not part of the source label.
     (with-temp-buffer
-      (insert-file-contents file)
+      (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
       (should-not (string-match-p "1 link" (buffer-string))))))
 
 (ert-deftest emacs-hmm-view-link-view-navigates-then-ret-selects ()
@@ -1339,7 +1363,7 @@
          ("_IOW(type, nr, type) — userspace writes to kernel")
          ("_IOWR(type, nr, type) — bidirectional"))
         ("Beta"))
-      (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))
+      (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
     (should (equal '(root 0 0) emacs-hmm-view--active))
     (should (= 4 (length (emacs-hmm-node-children
                           (emacs-hmm--node-at '(root 0))))))))
@@ -1368,7 +1392,7 @@
          ("Open task")
          ("Lettered"))
         ("Beta"))
-      (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))
+      (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
     (let ((first (emacs-hmm--node-at '(root 0 0))))
       (should (equal "First item" (emacs-hmm-node-label first)))
       (should (equal '("Nested bullet" "Another nested")
@@ -1382,7 +1406,7 @@
     (let ((kill-ring (list "just some plain text\n")))
       (should-error (emacs-hmm-view-yank) :type 'user-error))
     (should (equal '("Root" ("Alpha"))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))))
 
 (ert-deftest emacs-hmm-view-desktop-registered ()
   (should (eq (cdr (assq 'emacs-hmm-view-mode desktop-buffer-mode-handlers))
@@ -1734,10 +1758,10 @@
     (emacs-hmm-view-test-with-view
         (mapconcat #'identity lines "\n")
       (emacs-hmm-view--goto-path '(root 0))
-      (let ((before (emacs-hmm-count-nodes (emacs-hmm-parse-file file))))
+      (let ((before (emacs-hmm-count-nodes (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
         (should-error (emacs-hmm-view-add-child "Overflow")
                       :type 'user-error)
-        (should (= before (emacs-hmm-count-nodes (emacs-hmm-parse-file file))))))))
+        (should (= before (emacs-hmm-count-nodes (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))))))
 
 (ert-deftest emacs-hmm-view-truncated-view-navigates-to-last-sibling ()
   (let* ((lines (list "Root")))
@@ -1847,7 +1871,7 @@
     (emacs-hmm-view-todo-toggle)
     (emacs-hmm-view--goto-path '(root 1))
     (emacs-hmm-view-rename-node "Other")
-    (let* ((tree (emacs-hmm-parse-file file))
+    (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))
            (children (emacs-hmm-node-children tree)))
       (should (equal '("Same" "Other")
                      (mapcar #'emacs-hmm-node-label children)))
@@ -1863,7 +1887,7 @@
     (emacs-hmm-view--goto-path '(root 1))
     (let ((emacs-hmm-delete-confirm nil))
       (emacs-hmm-view-delete-node))
-    (let* ((tree (emacs-hmm-parse-file file))
+    (let* ((tree (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))
            (children (emacs-hmm-node-children tree)))
       (should (= 1 (length children)))
       (should (equal "Same" (emacs-hmm-node-label (car children)))))))
@@ -1885,7 +1909,7 @@
     (emacs-hmm-view--goto-path '(root 0))
     (emacs-hmm-view-add-child "Child")
     (should (equal '("Root" ("Alpha" ("Child")) ("Beta"))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))))
 
 (ert-deftest emacs-hmm-view-edit-refuses-unsaved-source-buffer ()
   (emacs-hmm-view-test-with-view
@@ -1896,7 +1920,7 @@
     (should-error (emacs-hmm-view-add-child "Child")
                   :type 'user-error)
     (should (equal '("Root" ("Alpha"))
-                   (emacs-hmm-view-test--labels (emacs-hmm-parse-file file))))))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))))
 
 (provide 'emacs-hmm-view-test)
 ;;; emacs-hmm-view-test.el ends here
