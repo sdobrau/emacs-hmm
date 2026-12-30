@@ -9,8 +9,8 @@
 ;;; Commentary:
 
 ;; Mind maps are Org or Markdown heading outlines.  `emacs-hmm-org-mode'
-;; and `emacs-hmm-markdown-mode' open the source modes, and `C-c C-h'
-;; opens the map in the horizontal view defined in this file.
+;; and `emacs-hmm-markdown-mode' open the source modes, and visiting a
+;; map opens the horizontal view defined in this file.
 
 ;;; Code:
 
@@ -3225,8 +3225,6 @@ other headings by `:ID:'."
   (setq-local imenu-max-items 1000000)
   (setq-local imenu-max-item-length nil))
 
-(keymap-set emacs-hmm-org-mode-map "C-c C-h" #'emacs-hmm-view)
-
 ;;;###autoload
 (define-derived-mode emacs-hmm-markdown-mode text-mode "Emacs-HMM-Markdown"
   "Major mode for mind maps stored as Markdown files.
@@ -3234,8 +3232,6 @@ Heading hierarchy is the map; heading body text is node detail, and
 metadata lives in hidden HTML comments."
   (setq-local comment-start "<!-- ")
   (setq-local comment-end " -->"))
-
-(keymap-set emacs-hmm-markdown-mode-map "C-c C-h" #'emacs-hmm-view)
 
 (defun emacs-hmm--org-labels-key (labels)
   "Return a stable hash key for LABELS."
