@@ -582,15 +582,11 @@ Return (PROPERTIES-ALIST . DETAIL-TEXT)."
   (save-excursion
     (goto-char line-start)
     (forward-line 1)
-    (let ((case-fold-search nil)
-          (done nil))
-      (while (and (not (eobp)) (not done))
-        (beginning-of-line)
-        (if (and (looking-at "^\\(\\*+\\)[ \t]")
-                 (<= (length (match-string 1)) level))
-            (setq done t)
-          (forward-line 1)))
-      (point))))
+    (let ((case-fold-search nil))
+      (if (re-search-forward
+           (format "^\\*\\{1,%d\\}[ \t]" level) nil t)
+          (match-beginning 0)
+        (point-max)))))
 
 (defun emacs-hmm--org-goto-heading (labels &optional occurrences)
   "Move point to the heading line for LABELS in the current Org buffer.
@@ -625,15 +621,16 @@ duplicate sibling labels, defaulting to `emacs-hmm--edit-occurrences'."
                   (throw 'found t)))))))
       (unless target
         (user-error "Cannot find node %S in the source" label))
-      (let ((subtree-end (emacs-hmm--org-subtree-end-at target level)))
-        (setq search-start
-              (save-excursion
-                (goto-char target)
-                (forward-line 1)
-                (point))
-              limit subtree-end
-              level (1+ level)
-              label-index (1+ label-index))))
+      (when (< (1+ label-index) (length labels))
+        (let ((subtree-end (emacs-hmm--org-subtree-end-at target level)))
+          (setq search-start
+                (save-excursion
+                  (goto-char target)
+                  (forward-line 1)
+                  (point))
+                limit subtree-end)))
+      (setq level (1+ level)
+            label-index (1+ label-index)))
     (goto-char target)
     (beginning-of-line)
     (point)))
@@ -1079,16 +1076,17 @@ sibling labels, defaulting to `emacs-hmm--edit-occurrences'."
             (forward-line 1))))
       (unless target
         (user-error "Cannot find node %S in the source" label))
-      (let ((subtree-end
-             (emacs-hmm--markdown-subtree-end-at target level)))
-        (setq search-start
-              (save-excursion
-                (goto-char target)
-                (forward-line 1)
-                (point))
-              limit subtree-end
-              level (1+ level)
-              label-index (1+ label-index))))
+      (when (< (1+ label-index) (length labels))
+        (let ((subtree-end
+               (emacs-hmm--markdown-subtree-end-at target level)))
+          (setq search-start
+                (save-excursion
+                  (goto-char target)
+                  (forward-line 1)
+                  (point))
+                limit subtree-end)))
+      (setq level (1+ level)
+            label-index (1+ label-index)))
     (goto-char target)
     (beginning-of-line)
     (point)))
@@ -1668,6 +1666,41 @@ that level; the root entry is always 0."
   "Return the path of child INDEX of the node at PATH."
   (append path (list index)))
 
+(defun emacs-hmm--tree-node-from-alist (entry)
+  "Create an `emacs-hmm-node' from ENTRY, a (LABEL . CHILDREN) alist."
+  (let ((node (emacs-hmm-node-create
+               :label (car entry)
+               :children (mapcar #'emacs-hmm--tree-node-from-alist
+                                 (cdr entry)))))
+    (emacs-hmm--compute-subtree-sizes node)
+    node))
+
+(defun emacs-hmm--tree-insert-nodes (parent-path index nodes)
+  "Insert NODES at INDEX in the children of the node at PARENT-PATH.
+Update cached subtree sizes along PATH.  Return the number of inserted
+nodes."
+  (let* ((parent (emacs-hmm--node-at parent-path))
+         (children (emacs-hmm-node-children parent))
+         (index (max 0 (min index (length children))))
+         (count (cl-loop for node in nodes
+                         sum (or (emacs-hmm-node-size node)
+                                 (emacs-hmm--compute-subtree-sizes node)))))
+    (when nodes
+      (setf (emacs-hmm-node-children parent)
+            (append (cl-subseq children 0 index)
+                    nodes
+                    (nthcdr index children)))
+      (let ((path emacs-hmm--root-path))
+        (setf (emacs-hmm-node-size (emacs-hmm--node-at path))
+              (+ (or (emacs-hmm-node-size (emacs-hmm--node-at path)) 0)
+                 count))
+        (dolist (child-index (cdr parent-path))
+          (setq path (append path (list child-index)))
+          (let ((node (emacs-hmm--node-at path)))
+            (setf (emacs-hmm-node-size node)
+                  (+ (or (emacs-hmm-node-size node) 0) count))))))
+    count))
+
 (defun emacs-hmm--code-block-at (path)
   "Return the code block entry for the node at PATH, or nil."
   (when emacs-hmm--tree
@@ -2061,6 +2094,24 @@ Return the new node's label path."
   (cl-loop for (_label . children) in nodes
            sum (1+ (emacs-hmm--count-tree children))))
 
+(defun emacs-hmm--prepare-insert-nodes (nodes raw)
+  "Prepare NODES for insertion.
+When RAW is non-nil, do not extract explanation leaves.  Return
+\(CLEAN PARENT-DETAIL ENTRIES) where CLEAN is the tree to insert,
+PARENT-DETAIL is an optional detail for the insertion parent, and
+ENTRIES is an alist of relative label paths to extracted details."
+  (let* ((leading (and (not raw)
+                       nodes
+                       (null (cdr (car nodes)))
+                       (emacs-hmm--explanation-label-p (caar nodes))
+                       (emacs-hmm--explanation-text (caar nodes))))
+         (nodes (if leading (cdr nodes) nodes))
+         (parent-detail (and (not raw) leading))
+         (extracted (if raw
+                        (cons nodes nil)
+                      (emacs-hmm--extract-explanation-details nodes))))
+    (list (car extracted) parent-detail (cdr extracted))))
+
 (defun emacs-hmm--org-insert-tree-headings (nodes level)
   "Insert NODES as Org headings at LEVEL in the current buffer."
   (dolist (node nodes)
@@ -2130,21 +2181,13 @@ are not inserted as nodes.  RAW means insert every node label as-is and
 do not extract explanation or detail nodes.  The source file is saved.
 Return the number of inserted nodes."
   (emacs-hmm-view--ensure-source-current)
-  (let* ((leading (and (not raw)
-                       nodes
-                       (null (cdr (car nodes)))
-                       (emacs-hmm--explanation-label-p (caar nodes))
-                       (emacs-hmm--explanation-text (caar nodes))))
-         (nodes (if leading (cdr nodes) nodes))
-         (parent-detail (and (not raw) (or parent-detail leading)))
-         (extracted (if raw
-                        (cons nodes nil)
-                      (emacs-hmm--extract-explanation-details nodes)))
-         (clean (car extracted))
+  (let* ((prepared (emacs-hmm--prepare-insert-nodes nodes raw))
+         (clean (nth 0 prepared))
+         (parent-detail (and (not raw) (or parent-detail (nth 1 prepared))))
          (entries (mapcar (lambda (entry)
                             (cons (append parent-labels (car entry))
                                   (cdr entry)))
-                          (cdr extracted)))
+                          (nth 2 prepared)))
          (source (or (emacs-hmm--live-source)
                      (and file
                           (file-readable-p file)
@@ -5324,22 +5367,24 @@ Large maps skip this: reparsing them for every edit is too costly."
                      (not (eq buffer self)))
             (emacs-hmm-view-refresh)))))))
 
-(defun emacs-hmm-view--after-insert (labels)
-  "Refresh views and focus the newly inserted node at LABELS."
+(defun emacs-hmm-view--after-insert (labels &optional path)
+  "Refresh other views and focus the newly inserted node at LABELS or PATH."
   (emacs-hmm--jump-cache-note-change)
   (emacs-hmm-view--refresh-other-views)
-  (emacs-hmm-view--focus-inserted labels))
+  (emacs-hmm-view--focus-inserted labels path))
 
-(defun emacs-hmm-view--focus-inserted (labels)
-  "Refresh the view if needed and focus the node at LABELS."
-  (let ((path (ignore-errors (emacs-hmm--path-for-labels labels))))
-    (unless path
-      (emacs-hmm-view-refresh)
-      (setq path (ignore-errors (emacs-hmm--path-for-labels labels))))
-    (when path
-      (emacs-hmm--expand-ancestors path)
-      (emacs-hmm-view--redraw path)
-      (emacs-hmm-view--goto-path path))))
+(defun emacs-hmm-view--focus-inserted (labels &optional path)
+  "Refresh the view if needed and focus the node at LABELS or PATH."
+  (setq path (or path
+                 (ignore-errors (emacs-hmm--path-for-labels labels))))
+  (unless path
+    (emacs-hmm-view-refresh)
+    (setq path (ignore-errors (emacs-hmm--path-for-labels labels))))
+  (when path
+    (emacs-hmm--expand-ancestors path)
+    (setq emacs-hmm-view--focus-canonical nil)
+    (emacs-hmm-view--redraw path)
+    (emacs-hmm-view--goto-path path)))
 
 (defun emacs-hmm-view--active-path ()
   "Return the active path, preferring the node at point."
@@ -5588,11 +5633,19 @@ previous undeleted sibling of the first, then the parent."
     (unless path
       (user-error "Point is not on a node"))
     (emacs-hmm-view--check-insert-capacity 1)
-    (let ((labels (let ((emacs-hmm--edit-occurrences
-                        (emacs-hmm--path-occurrences path))
-                       (emacs-hmm--inhibit-refresh t))
-                    (emacs-hmm--insert-child-node label))))
-      (emacs-hmm-view--after-insert labels)))
+    (let* ((old-tree emacs-hmm--tree)
+           (index (length (emacs-hmm-node-children
+                           (emacs-hmm--node-at path))))
+           (labels (let ((emacs-hmm--edit-occurrences
+                          (emacs-hmm--path-occurrences path))
+                         (emacs-hmm--inhibit-refresh t))
+                     (emacs-hmm--insert-child-node label)))
+           (new-path (append path (list index))))
+      (when (eq old-tree emacs-hmm--tree)
+        (emacs-hmm--tree-insert-nodes
+         path index
+         (list (emacs-hmm-node-create :label label :children nil :size 1))))
+      (emacs-hmm-view--after-insert labels new-path)))
   (message "Added child \"%s\"" label))
 
 (defun emacs-hmm-view-add-sibling (label)
@@ -5616,12 +5669,22 @@ previous undeleted sibling of the first, then the parent."
   (let ((path (emacs-hmm-view--path-at-point)))
     (unless path
       (user-error "Point is not on a node"))
+    (when (= (length path) 1)
+      (user-error "Cannot add a sibling to the root node"))
     (emacs-hmm-view--check-insert-capacity 1)
-    (let ((labels (let ((emacs-hmm--edit-occurrences
-                        (emacs-hmm--path-occurrences path))
-                       (emacs-hmm--inhibit-refresh t))
-                    (emacs-hmm--insert-sibling-node label))))
-      (emacs-hmm-view--after-insert labels)))
+    (let* ((old-tree emacs-hmm--tree)
+           (parent-path (butlast path))
+           (index (1+ (car (last path))))
+           (labels (let ((emacs-hmm--edit-occurrences
+                          (emacs-hmm--path-occurrences path))
+                         (emacs-hmm--inhibit-refresh t))
+                     (emacs-hmm--insert-sibling-node label)))
+           (new-path (append parent-path (list index))))
+      (when (eq old-tree emacs-hmm--tree)
+        (emacs-hmm--tree-insert-nodes
+         parent-path index
+         (list (emacs-hmm-node-create :label label :children nil :size 1))))
+      (emacs-hmm-view--after-insert labels new-path)))
   (message "Added sibling \"%s\"" label))
 
 (defconst emacs-hmm-view--list-item-regexp
@@ -5694,23 +5757,41 @@ clipboard text is rejected with a message."
           (user-error "Clipboard does not contain a bulleted list"))
         (emacs-hmm-view--check-insert-capacity
          (emacs-hmm--count-tree nodes))
-        (let* ((parent-labels (emacs-hmm--path-labels path))
+        (let* ((old-tree emacs-hmm--tree)
+               (parent-labels (emacs-hmm--path-labels path))
                (parent-node (emacs-hmm--node-at path))
                (first-index (length (emacs-hmm-node-children parent-node)))
+               (prepared (emacs-hmm--prepare-insert-nodes nodes t))
+               (clean (nth 0 prepared))
+               (parent-detail (nth 1 prepared))
+               (entries (mapcar (lambda (entry)
+                                  (cons (append parent-labels (car entry))
+                                        (cdr entry)))
+                                (nth 2 prepared)))
                (count (let ((emacs-hmm--edit-occurrences
                             (emacs-hmm--path-occurrences path))
                            (emacs-hmm--inhibit-refresh t))
                         (emacs-hmm--insert-node-tree
                          parent-labels nodes nil nil t))))
-          (emacs-hmm--jump-cache-note-change)
-          (emacs-hmm-view--refresh-other-views)
-          (emacs-hmm-view-refresh)
+          (when (eq old-tree emacs-hmm--tree)
+            (emacs-hmm--tree-insert-nodes
+             path first-index
+             (mapcar #'emacs-hmm--tree-node-from-alist clean))
+            (unless (hash-table-p emacs-hmm--details)
+              (setq-local emacs-hmm--details (make-hash-table :test 'equal)))
+            (when parent-detail
+              (puthash parent-labels parent-detail emacs-hmm--details)
+              (setf (emacs-hmm-node-detail parent-node) parent-detail))
+            (dolist (entry entries)
+              (puthash (car entry) (cdr entry) emacs-hmm--details)
+              (let ((entry-path (ignore-errors
+                                  (emacs-hmm--path-for-labels (car entry)))))
+                (when entry-path
+                  (setf (emacs-hmm-node-detail
+                         (emacs-hmm--node-at entry-path))
+                        (cdr entry))))))
           (let ((focus (append path (list first-index))))
-            (when (ignore-errors (emacs-hmm--node-at focus) t)
-              (emacs-hmm--expand-ancestors focus)
-              (setq emacs-hmm-view--focus-canonical nil)
-              (emacs-hmm-view--redraw focus)
-              (emacs-hmm-view--goto-path focus)))
+            (emacs-hmm-view--after-insert parent-labels focus))
           (message "Pasted %d node(s) under \"%s\""
                    count (emacs-hmm-node-label parent-node)))))))
 

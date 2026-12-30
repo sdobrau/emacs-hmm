@@ -258,6 +258,46 @@
                           (emacs-hmm--node-at '(root 0))))))
     (should (equal '(root 0 0) emacs-hmm-view--active))))
 
+(ert-deftest emacs-hmm-view-insert-updates-tree-without-reparse ()
+  (emacs-hmm-view-test-with-view
+      "Root\n  Alpha\n"
+    (let ((parses 0)
+          (orig-parse (symbol-function 'emacs-hmm-parse-string)))
+      (cl-letf (((symbol-function 'emacs-hmm-parse-string)
+                 (lambda (&rest args)
+                   (setq parses (1+ parses))
+                   (apply orig-parse args))))
+        (emacs-hmm-view--goto-path '(root 0))
+        (emacs-hmm-view-add-child "Child")
+        (should (= 0 parses))
+        (should (equal '(root 0 0) emacs-hmm-view--active))
+        (should (equal '("Child")
+                       (mapcar #'emacs-hmm-node-label
+                               (emacs-hmm-node-children
+                                (emacs-hmm--node-at '(root 0))))))
+        (should (= 3 (emacs-hmm-node-size (emacs-hmm--node-at '(root)))))
+        (emacs-hmm-view--goto-path '(root 0 0))
+        (emacs-hmm-view-add-sibling "Sibling")
+        (should (= 0 parses))
+        (should (equal '(root 0 1) emacs-hmm-view--active))
+        (should (equal '("Child" "Sibling")
+                       (mapcar #'emacs-hmm-node-label
+                               (emacs-hmm-node-children
+                                (emacs-hmm--node-at '(root 0))))))
+        (emacs-hmm-view--goto-path '(root 0))
+        (let ((kill-ring (list "- One\n- Two\n")))
+          (emacs-hmm-view-yank))
+        (should (= 0 parses))
+        (should (equal '(root 0 2) emacs-hmm-view--active))
+        (should (equal '("Child" "Sibling" "One" "Two")
+                       (mapcar #'emacs-hmm-node-label
+                               (emacs-hmm-node-children
+                                (emacs-hmm--node-at '(root 0))))))
+        (should (= 6 (emacs-hmm-node-size
+                      (emacs-hmm--node-at '(root)))))))
+    (should (equal '("Root" ("Alpha" ("Child") ("Sibling") ("One") ("Two")))
+                   (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))))
+
 (ert-deftest emacs-hmm-view-deferred-save-updates-view-immediately ()
   (emacs-hmm-view-test-with-view
       "Root\n  Alpha\n"
