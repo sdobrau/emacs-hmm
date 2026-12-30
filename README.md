@@ -95,6 +95,7 @@ Emacs 29.1 or newer:
 | `M-g b` | jump to a bookmark (prefix restricts to subtree) |
 | `M-g o` | no-op |
 | `g` / `G` | root / last visible node |
+| `R` | go to the root node |
 | `C` | center view |
 | `f` | focus active node, folding everything outside its path and children |
 | `s` / `C-c C-n` | narrow to subtree (prefix chooses the subtree root) |

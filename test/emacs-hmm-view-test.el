@@ -98,6 +98,7 @@
                      ("M-g i" . emacs-hmm-view-imenu)
                      ("M-g o" . ignore)
                      ("u" . emacs-hmm-view-parent)
+                     ("R" . emacs-hmm-view-root)
                      ("S-TAB" . emacs-hmm-view-toggle-all)
                      ("C-c C-a" . emacs-hmm-view-expand-all)
                      ("E" . emacs-hmm-view-expand-subtree)
@@ -722,6 +723,15 @@
     (should (equal '(root 1) emacs-hmm-view--active))
     (emacs-hmm-view-previous-sibling-only)
     (should (equal '(root 0) emacs-hmm-view--active))))
+
+(ert-deftest emacs-hmm-view-goto-root-key ()
+  (emacs-hmm-view-test-with-view
+      "Root\n  Alpha\n    A1\n"
+    (emacs-hmm-view--goto-path '(root 0 0))
+    (let ((binding (lookup-key emacs-hmm-view-mode-map (kbd "R"))))
+      (should (eq binding #'emacs-hmm-view-root))
+      (call-interactively binding))
+    (should (equal emacs-hmm-view--active '(root)))))
 
 (ert-deftest emacs-hmm-view-folded-count-is-customizable ()
   (emacs-hmm-view-test-with-view

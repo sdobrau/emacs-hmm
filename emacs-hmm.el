@@ -6057,6 +6057,7 @@ Return the restored view buffer."
 (keymap-set emacs-hmm-view-mode-map "<up>" #'emacs-hmm-view-previous-sibling)
 (keymap-set emacs-hmm-view-mode-map "g" #'emacs-hmm-view-root)
 (keymap-set emacs-hmm-view-mode-map "G" #'emacs-hmm-view-last)
+(keymap-set emacs-hmm-view-mode-map "R" #'emacs-hmm-view-root)
 (keymap-set emacs-hmm-view-mode-map "TAB" #'emacs-hmm-view-toggle-node)
 (keymap-set emacs-hmm-view-mode-map "SPC" #'emacs-hmm-view-toggle-node)
 (keymap-set emacs-hmm-view-mode-map "S-TAB" #'emacs-hmm-view-toggle-all)
