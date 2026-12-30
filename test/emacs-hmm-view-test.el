@@ -1691,7 +1691,7 @@
 (ert-deftest emacs-hmm-view-initial-render-respects-node-limit ()
   (let* ((lines (list "Root"))
          (text nil))
-    (dotimes (i 150)
+    (dotimes (i 500)
       (push (format "  Child %d" i) lines))
     (setq text (concat (mapconcat #'identity (nreverse lines) "\n") "\n"))
     (emacs-hmm-view-test-with-view
@@ -1703,7 +1703,7 @@
 
 (ert-deftest emacs-hmm-view-toggle-refuses-past-node-limit ()
   (let* ((lines (list "Root" "  Big")) text)
-    (dotimes (i 120)
+    (dotimes (i 500)
       (setq lines (append lines (list (format "    Leaf %d" i)))))
     (setq lines (append lines (list "  Small")))
     (setq text (concat (mapconcat #'identity lines "\n") "\n"))
@@ -1721,7 +1721,7 @@
 
 (ert-deftest emacs-hmm-view-expand-all-respects-node-limit ()
   (let* ((lines (list "Root" "  Big")) text)
-    (dotimes (i 150)
+    (dotimes (i 500)
       (setq lines (append lines (list (format "    Leaf %d" i)))))
     (setq text (concat (mapconcat #'identity lines "\n") "\n"))
     (emacs-hmm-view-test-with-view
@@ -1735,7 +1735,7 @@
 
 (ert-deftest emacs-hmm-view-expand-subtree-respects-node-limit ()
   (let* ((lines (list "Root" "  Big")) text)
-    (dotimes (i 150)
+    (dotimes (i 500)
       (setq lines (append lines (list (format "    Leaf %d" i)))))
     (setq text (concat (mapconcat #'identity lines "\n") "\n"))
     (emacs-hmm-view-test-with-view
@@ -1757,9 +1757,9 @@
               (dotimes (i leaf-count)
                 (setq lines (append lines (list (format "    Leaf %d" i)))))
               (concat (mapconcat #'identity lines "\n") "\n")))))
-    ;; 1 root + 1 Big + 38 leaves = 40 visible nodes: refuse.
+    ;; 1 root + 1 Big + 398 leaves = 400 visible nodes: refuse.
     (emacs-hmm-view-test-with-view
-        (funcall make-text 38)
+        (funcall make-text 398)
       (emacs-hmm-view-fold-all)
       (should (gethash '(root 0) emacs-hmm--collapsed))
       (emacs-hmm-view-expand-all)
@@ -1770,13 +1770,13 @@
         (should (gethash '(root 0) emacs-hmm--collapsed))
         (emacs-hmm-view-toggle-node)
         (should (gethash '(root 0) emacs-hmm--collapsed))))
-    ;; 39 total nodes is below the refusal threshold.
+    ;; 399 total nodes is below the refusal threshold.
     (emacs-hmm-view-test-with-view
-        (funcall make-text 37)
+        (funcall make-text 397)
       (emacs-hmm-view-fold-all)
       (emacs-hmm-view-expand-all)
       (should-not (gethash '(root 0) emacs-hmm--collapsed))
-      (should (= 39 (length emacs-hmm-view--nodes))))))
+      (should (= 399 (length emacs-hmm-view--nodes))))))
 
 (ert-deftest emacs-hmm-view-add-sibling-fails-before-prompt-at-root ()
   (emacs-hmm-view-test-with-view
@@ -1793,7 +1793,7 @@
 
 (ert-deftest emacs-hmm-view-add-refuses-at-node-limit ()
   (let* ((lines (list "Root")))
-    (dotimes (i 38)
+    (dotimes (i 398)
       (setq lines (append lines (list (format "  Leaf %d" i)))))
     (emacs-hmm-view-test-with-view
         (mapconcat #'identity lines "\n")
@@ -1805,7 +1805,7 @@
 
 (ert-deftest emacs-hmm-view-truncated-view-navigates-to-last-sibling ()
   (let* ((lines (list "Root")))
-    (dotimes (i 45)
+    (dotimes (i 405)
       (setq lines (append lines (list (format "  Leaf %d" i)))))
     (emacs-hmm-view-test-with-view
         (mapconcat #'identity lines "\n")
@@ -1814,9 +1814,9 @@
       (should (<= (length emacs-hmm-view--nodes)
                   emacs-hmm-view-max-expanded-nodes))
       (emacs-hmm-view--redraw '(root))
-      (emacs-hmm-view--goto-path '(root 44))
-      (should (equal '(root 44) emacs-hmm-view--active))
-      (should (gethash '(root 44) emacs-hmm-view--ranges)))))
+      (emacs-hmm-view--goto-path '(root 404))
+      (should (equal '(root 404) emacs-hmm-view--active))
+      (should (gethash '(root 404) emacs-hmm-view--ranges)))))
 
 (ert-deftest emacs-hmm-view-detail-lines-are-capped ()
   (let ((lines nil))
@@ -1881,7 +1881,7 @@
 
 (ert-deftest emacs-hmm-view-expand-subtree-refuses-without-walking ()
   (let* ((lines (list "Root" "  Big")))
-    (dotimes (i 150)
+    (dotimes (i 500)
       (setq lines (append lines (list (format "    Leaf %d" i)))))
     (emacs-hmm-view-test-with-view
         (mapconcat #'identity lines "\n")

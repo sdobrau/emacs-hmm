@@ -3796,7 +3796,7 @@ focus can be applied incrementally.  Cleared by manual folding.")
 
 (defvar emacs-hmm-view--build-active nil
   "Active path used while building a layout for current-only details.")
-(defconst emacs-hmm-view-max-expanded-nodes 40
+(defconst emacs-hmm-view-max-expanded-nodes 400
   "Hard limit on the number of visible nodes in a view.")
 
 (defvar emacs-hmm-view--node-budget nil
