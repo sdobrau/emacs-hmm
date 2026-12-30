@@ -5639,13 +5639,12 @@ previous undeleted sibling of the first, then the parent."
            (labels (let ((emacs-hmm--edit-occurrences
                           (emacs-hmm--path-occurrences path))
                          (emacs-hmm--inhibit-refresh t))
-                     (emacs-hmm--insert-child-node label)))
-           (new-path (append path (list index))))
+                     (emacs-hmm--insert-child-node label))))
       (when (eq old-tree emacs-hmm--tree)
         (emacs-hmm--tree-insert-nodes
          path index
          (list (emacs-hmm-node-create :label label :children nil :size 1))))
-      (emacs-hmm-view--after-insert labels new-path)))
+      (emacs-hmm-view--after-insert labels path)))
   (message "Added child \"%s\"" label))
 
 (defun emacs-hmm-view-add-sibling (label)
@@ -5678,13 +5677,12 @@ previous undeleted sibling of the first, then the parent."
            (labels (let ((emacs-hmm--edit-occurrences
                           (emacs-hmm--path-occurrences path))
                          (emacs-hmm--inhibit-refresh t))
-                     (emacs-hmm--insert-sibling-node label)))
-           (new-path (append parent-path (list index))))
+                     (emacs-hmm--insert-sibling-node label))))
       (when (eq old-tree emacs-hmm--tree)
         (emacs-hmm--tree-insert-nodes
          parent-path index
          (list (emacs-hmm-node-create :label label :children nil :size 1))))
-      (emacs-hmm-view--after-insert labels new-path)))
+      (emacs-hmm-view--after-insert labels path)))
   (message "Added sibling \"%s\"" label))
 
 (defconst emacs-hmm-view--list-item-regexp
@@ -5790,8 +5788,7 @@ clipboard text is rejected with a message."
                   (setf (emacs-hmm-node-detail
                          (emacs-hmm--node-at entry-path))
                         (cdr entry))))))
-          (let ((focus (append path (list first-index))))
-            (emacs-hmm-view--after-insert parent-labels focus))
+          (emacs-hmm-view--after-insert parent-labels path)
           (message "Pasted %d node(s) under \"%s\""
                    count (emacs-hmm-node-label parent-node)))))))
 

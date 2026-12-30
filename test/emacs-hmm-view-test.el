@@ -224,14 +224,14 @@
       "Root\n  Alpha\n    A1\n  Beta\n"
     (emacs-hmm-view--goto-path '(root 0))
     (emacs-hmm-view-add-child "Child")
-    (should (equal '(root 0 1) emacs-hmm-view--active))
+    (should (equal '(root 0) emacs-hmm-view--active))
     (should (= 1 (how-many "Child")))
     (with-temp-buffer
       (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
       (should (string-match-p "^\\*\\*\\* Child$" (buffer-string))))
     (emacs-hmm-view--goto-path '(root 0))
     (emacs-hmm-view-add-sibling "Sibling")
-    (should (equal '(root 1) emacs-hmm-view--active))
+    (should (equal '(root 0) emacs-hmm-view--active))
     (should (= 1 (how-many "Sibling")))
     (with-temp-buffer
       (progn (emacs-hmm-save-pending-buffers) (insert-file-contents file))
@@ -256,7 +256,7 @@
     (should (= 1 (how-many "Child")))
     (should (= 1 (length (emacs-hmm-node-children
                           (emacs-hmm--node-at '(root 0))))))
-    (should (equal '(root 0 0) emacs-hmm-view--active))))
+    (should (equal '(root 0) emacs-hmm-view--active))))
 
 (ert-deftest emacs-hmm-view-insert-updates-tree-without-reparse ()
   (emacs-hmm-view-test-with-view
@@ -270,7 +270,7 @@
         (emacs-hmm-view--goto-path '(root 0))
         (emacs-hmm-view-add-child "Child")
         (should (= 0 parses))
-        (should (equal '(root 0 0) emacs-hmm-view--active))
+        (should (equal '(root 0) emacs-hmm-view--active))
         (should (equal '("Child")
                        (mapcar #'emacs-hmm-node-label
                                (emacs-hmm-node-children
@@ -279,7 +279,7 @@
         (emacs-hmm-view--goto-path '(root 0 0))
         (emacs-hmm-view-add-sibling "Sibling")
         (should (= 0 parses))
-        (should (equal '(root 0 1) emacs-hmm-view--active))
+        (should (equal '(root 0 0) emacs-hmm-view--active))
         (should (equal '("Child" "Sibling")
                        (mapcar #'emacs-hmm-node-label
                                (emacs-hmm-node-children
@@ -288,7 +288,7 @@
         (let ((kill-ring (list "- One\n- Two\n")))
           (emacs-hmm-view-yank))
         (should (= 0 parses))
-        (should (equal '(root 0 2) emacs-hmm-view--active))
+        (should (equal '(root 0) emacs-hmm-view--active))
         (should (equal '("Child" "Sibling" "One" "Two")
                        (mapcar #'emacs-hmm-node-label
                                (emacs-hmm-node-children
@@ -1404,7 +1404,7 @@
          ("_IOWR(type, nr, type) — bidirectional"))
         ("Beta"))
       (emacs-hmm-view-test--labels (progn (emacs-hmm-save-pending-buffers) (emacs-hmm-parse-file file)))))
-    (should (equal '(root 0 0) emacs-hmm-view--active))
+    (should (equal '(root 0) emacs-hmm-view--active))
     (should (= 4 (length (emacs-hmm-node-children
                           (emacs-hmm--node-at '(root 0))))))))
 

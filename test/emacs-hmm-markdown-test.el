@@ -141,7 +141,7 @@
             (emacs-hmm--add-link file '("Root" "Alpha") '("Root" "Beta"))
             (emacs-hmm-view-bookmark-node)
             (emacs-hmm-view-add-child "Child")
-            (should (equal '(root 0 0) emacs-hmm-view--active)))
+            (should (equal '(root 0) emacs-hmm-view--active)))
           (let ((text (emacs-hmm-markdown-test--contents file)))
             (should (string-match-p ":TAGS: old new" text))
             (should (string-match-p "Updated body\\." text))

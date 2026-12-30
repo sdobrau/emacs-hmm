@@ -94,7 +94,7 @@
             (emacs-hmm--set-detail file '("Root" "Alpha") "Updated body.")
             (emacs-hmm--add-link file '("Root" "Alpha") '("Root" "Beta"))
             (emacs-hmm-view-add-child "Child")
-            (should (equal '(root 0 0) emacs-hmm-view--active)))
+            (should (equal '(root 0) emacs-hmm-view--active)))
           (let ((text (emacs-hmm-org-test--contents file)))
             (should (string-match-p "\\*\\* Alpha :old:new:" text))
             (should (string-match-p "Updated body\\." text))
